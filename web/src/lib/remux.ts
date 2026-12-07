@@ -1,4 +1,5 @@
 /** Fusion keeps original encoded video and a single browser A/V clock. */
+import { hvccLengthSize, stripEnhancementLayer } from "./fusion/dovi";
 import { aacCopyUnsafe, fixFlacSampleSize, muxedCodecString } from "./fusion/lane";
 import type { Conversion, Input, InputAudioTrack } from "mediabunny";
 import { isManagedMse, msConstructor } from "./device";
@@ -403,6 +404,7 @@ export class FusionSession {
     meta: { decoderConfig?: VideoDecoderConfig },
   ) {
     const audioLane = this.lanes[1] ?? null;
+    const lengthSize = /^(hev1|hvc1)/.test(this.videoCodec) ? hvccLengthSize(meta.decoderConfig?.description) : null;
     let n = 0;
     let firstGop = true;
     let lastBytes = l.appended;
@@ -419,7 +421,9 @@ export class FusionSession {
           while (!this.dead && gen === l.gen && (this.laneAhead(l) > this.aheadTarget(l) || (audioLane && !audioLane.done && l.until > audioLane.until + 30))) await sleep(300);
           if (this.dead || gen !== l.gen) return;
         }
-        await source.add(p.clone({ timestamp: p.timestamp - base }), n === 1 ? meta : undefined);
+        // Dolby Vision profile 7: keep the base layer only (Apple's decoder shows nothing with the EL present).
+        const data = lengthSize ? stripEnhancementLayer(p.data, lengthSize) : p.data;
+        await source.add(data === p.data ? p.clone({ timestamp: p.timestamp - base }) : new this.mb.EncodedPacket(data, p.type, p.timestamp - base, p.duration), n === 1 ? meta : undefined);
         l.until = p.timestamp - start;
         if (l.until - lastAt >= 2) {
           const r = (l.appended - lastBytes) / (l.until - lastAt);

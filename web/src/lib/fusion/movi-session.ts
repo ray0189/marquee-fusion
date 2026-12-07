@@ -6,6 +6,7 @@ import { abortable } from "./abort";
 import { readCacheMB } from "./buffer-policy";
 import { audioScore } from "./audio";
 import { FUSION_VERSION } from "./flags";
+import { installDolbyVisionFilter } from "./dovi";
 
 const sessions = new Map<string, MoviSession>();
 export const findMoviSession = (url: string) => sessions.get(url);
@@ -49,6 +50,7 @@ export class MoviSession implements EngineSession {
   }
   get appended() { return this.player?.getBufferEndBytes() ?? 0; }
   static async open(src: string, startAt: number, lang: string, signal?: AbortSignal): Promise<MoviSession> {
+    installDolbyVisionFilter(); // Dolby Vision profile 7: hardware decoders get the base layer only
     const session = new MoviSession(src);
     const abort = () => session.destroy();
     signal?.addEventListener("abort", abort, { once: true });
