@@ -1,5 +1,5 @@
 /** Fusion keeps original encoded video and a single browser A/V clock. */
-import { aacCopyUnsafe, fixFlacSampleSize } from "./fusion/lane";
+import { aacCopyUnsafe, fixFlacSampleSize, muxedCodecString } from "./fusion/lane";
 import type { Conversion, Input, InputAudioTrack } from "mediabunny";
 import { isManagedMse, msConstructor } from "./device";
 import { createFusionSource } from "./fusion/source";
@@ -111,7 +111,7 @@ export class FusionSession {
     });
     const v = await this.input.getPrimaryVideoTrack();
     if (!v) throw new RemuxUnsupported("No video track");
-    this.videoCodec = (await v.getCodecParameterString()) ?? "";
+    this.videoCodec = muxedCodecString((await v.getCodecParameterString()) ?? "");
     this.videoCodecString = this.videoCodec;
     this.container = (await this.input.getMimeType().catch(() => "")).split(";")[0].trim();
     if (!this.videoCodec || !msTypeOk(`video/mp4; codecs="${this.videoCodec}"`)) throw new RemuxUnsupported(`Video codec ${this.videoCodec || "?"} not playable here`);

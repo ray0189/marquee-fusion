@@ -48,3 +48,7 @@ export function fixFlacSampleSize(d: Uint8Array): Uint8Array {
   out[at] = bits >> 8; out[at + 1] = bits & 0xff;
   return out;
 }
+
+/** Mediabunny reports HEVC as "hev1.*" but its MP4 muxer writes an hvc1 sample entry. Safari (iOS) only
+ *  accepts hvc1 in MSE, so the label must match what is actually written or the native lane is refused. */
+export const muxedCodecString = (codec: string) => codec.replace(/^hev1\./, "hvc1.").replace(/^dvhe\./, "dvh1.");

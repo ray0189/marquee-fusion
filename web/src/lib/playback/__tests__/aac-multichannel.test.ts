@@ -31,3 +31,12 @@ describe("FLAC init segment", () => {
     expect(fixFlacSampleSize(other)).toBe(other);
   });
 });
+
+import { muxedCodecString } from "../../fusion/lane";
+describe("native lane codec label", () => {
+  it("labels HEVC as hvc1 (what the muxer writes, and all Safari accepts)", () => {
+    expect(muxedCodecString("hev1.2.4.H150.90")).toBe("hvc1.2.4.H150.90");
+    expect(muxedCodecString("dvhe.08.06")).toBe("dvh1.08.06");
+    expect(muxedCodecString("av01.0.12M.10")).toBe("av01.0.12M.10");
+  });
+});
