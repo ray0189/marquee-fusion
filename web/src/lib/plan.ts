@@ -1,6 +1,6 @@
 import type { PlayResult } from "../types";
 import type { EngineSession } from "./fusion/types";
-import { iosNativeStart, nativeVideoDecision } from "./fusion/native-start";
+import { nativeStart, nativeVideoDecision } from "./fusion/native-start";
 import { getPreferences } from "./fusion/preferences";
 import { preferNativeRemux } from "./fusion/lane";
 export type Stage = "direct" | "remux" | "hls" | "unsupported";
@@ -14,12 +14,12 @@ export async function planFile(result: PlayResult, startAt: number, lang: string
       typeof navigator !== "undefined" && typeof document !== "undefined") {
     const probe = document.createElement("video");
     const canPlay = (mime: string) => probe.canPlayType(mime);
-    if (iosNativeStart(result, navigator, canPlay)) {
+    if (nativeStart(result, canPlay)) {
       // The browser's own verdict on the REAL stream (codec string, size, bitrate, HDR): native only
       // when it decodes smoothly; otherwise Movi plays the same URL. Unknown keeps the hint decision.
       const verdict = await nativeVideoDecision(result.url, result.file?.size ?? 0, canPlay, options.signal);
       if (!verdict || verdict.native)
-        return { stage: "direct", src: result.url, note: `Original file locked · native iOS playback${verdict ? ` (${verdict.reason})` : ""}` };
+        return { stage: "direct", src: result.url, note: `Original file locked · native playback${verdict ? ` (${verdict.reason})` : ""}` };
     }
   }
   const candidates = [result.url, result.proxy].filter((url, index, all): url is string => !!url && all.indexOf(url) === index);
