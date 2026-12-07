@@ -29,7 +29,7 @@ The original production build contains 21,145,197 bytes; Fusion contains approxi
 
 - Production TypeScript/Vite build: passed.
 - Eight local Playwright checks: passed. Native/Fusion 720p and 4K playback, seeking and teardown; no-transcode unsupported-source policy; concurrent HTTP reads at offsets above 4 GiB; source close rejection; aborted probe cleanup; resume and rapid seeks during audio switches.
-- GitHub CI for initial Fusion commit 071f897: all five jobs passed, including **34 API tests**, web build, line-ending checks, Windows checkout and isolated Compose smoke. [Run](https://github.com/ray0189/marquee-fusion/actions/runs/47724767465). Later frontend hardening adds browser tests to CI.
+- GitHub CI for initial Fusion commit 071f897: all five jobs passed, including **34 API tests**, web build, line-ending checks, Windows checkout and isolated Compose smoke. [Run](https://github.com/ray0189/marquee-fusion/actions/runs/47724767465). Later frontend hardening adds browser tests to CI, pinned to Ubuntu 24.04 because the tested Playwright release does not support the newer `ubuntu-latest` image.
 - Local full API suite: installation blocked by the configured package index not exposing the repository's pinned FastAPI version. GitHub's API job passed with the unchanged pins. Modified Python file compiled locally.
 - `git diff --check`: passed.
 - `npm audit`: four inherited findings (Vite/esbuild and React Router dependency chains); this change does not perform a breaking framework/toolchain upgrade. Do not treat it as a security certification.
