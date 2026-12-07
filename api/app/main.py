@@ -59,7 +59,9 @@ app.middleware("http")(maintenance.middleware)
 async def health():
     await redis.ping()
     # mode + instance let a migration check that the public address reaches the new server, not the old one.
-    return {"ok": True, **await maintenance.health_info()}
+    from .http import pool_stats
+
+    return {"ok": True, **await maintenance.health_info(), "upstream_pool": pool_stats()}
 
 
 @app.middleware("http")

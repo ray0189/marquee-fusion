@@ -125,3 +125,52 @@ describe("delivery diagnostics", () => {
     expect(deliveryOf(undefined)).toBeUndefined();
   });
 });
+
+describe("stuck ranges", () => {
+  it("a range that never finishes is cancelled and the wrapped source answers", async () => {
+    const SIZE2 = 16 * 1024, C = 1024, data = new Uint8Array(SIZE2).map((_, k) => k % 7);
+    const fetcher = ((_u: string, init: RequestInit) => new Promise((_res, rej) => {
+      init.signal?.addEventListener("abort", () => rej(new DOMException("aborted", "AbortError")));
+    })) as unknown as typeof fetch; // the relay accepts and never sends
+    const src = { getSize: async () => SIZE2, close() {}, read: async (o: number, l: number) => data.slice(o, o + l).buffer };
+    const pr = new ParallelReadAhead(src, "u", { chunkBytes: C, fetcher, chunkTimeoutMs: 30 });
+    for (let o = 0; o < SIZE2; o += 512) expect(new Uint8Array(await pr.read(o, 512))).toEqual(data.slice(o, o + 512));
+    expect(pr.disabled).toMatch(/repeated/);
+  });
+});
+
+describe("no duplicate downloads", () => {
+  it("plays a file through once: total bytes fetched stay at the file size, the wrapped stream is halted", async () => {
+    const s = server(), i = inner();
+    let halts = 0;
+    const src = { ...i.src, haltStreaming: () => { halts++; } };
+    const pr = new ParallelReadAhead(src, "u", { chunkBytes: CHUNK, maxBytes: 8 * CHUNK, fetcher: s.fetcher });
+    await playThrough(pr);
+    const fetched = s.calls.reduce((t, c) => t + (c.end - c.start), 0);
+    const viaInner = i.reads.reduce((t, [, l]) => t + l, 0);
+    expect(fetched + viaInner).toBeLessThanOrEqual(SIZE * 1.15); // only the two probe reads before engaging
+    expect(halts).toBeGreaterThanOrEqual(1);
+  });
+
+  it("a timed-out piece is read once by the wrapped source, which is then halted", async () => {
+    const i = inner();
+    let halts = 0, stuck = true;
+    const src = { ...i.src, haltStreaming: () => { halts++; } };
+    const base = server().fetcher;
+    const fetcher = ((u: string, init: RequestInit) => {
+      const start = +/bytes=(\d+)/.exec((init.headers as Record<string, string>).Range)![1];
+      if (start === 4 * CHUNK && stuck) {
+        stuck = false;
+        return new Promise((_r, rej) => init.signal?.addEventListener("abort", () => rej(new DOMException("aborted", "AbortError"))));
+      }
+      return base(u, init);
+    }) as unknown as typeof fetch;
+    const pr = new ParallelReadAhead(src, "u", { chunkBytes: CHUNK, maxBytes: 8 * CHUNK, fetcher, chunkTimeoutMs: 40 });
+    await playThrough(pr);
+    const innerBytes = i.reads.filter(([o]) => o >= 2 * CHUNK).reduce((t, [, l]) => t + l, 0);
+    expect(innerBytes).toBeLessThanOrEqual(CHUNK); // just the stuck piece's bytes, nothing streamed ahead
+    expect(halts).toBeGreaterThanOrEqual(2);
+    expect(pr.disabled).toBeNull();
+  });
+});
+

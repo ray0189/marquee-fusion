@@ -464,17 +464,10 @@ async def hls_proxy(pid: str, path: str, request: Request):
     ctype = up.headers.get("content-type", "")
     if not (path.endswith(".m3u8") or "mpegurl" in ctype.lower()):
         # Segments are streamed through, never held whole in memory (several MB each, many viewers).
-        async def seg():
-            try:
-                async for chunk in up.aiter_raw(1 << 18):
-                    yield chunk
-            finally:
-                await up.aclose()
-
         hdrs = {"Cache-Control": "private, max-age=3600"}
         if up.headers.get("content-length"):
             hdrs["Content-Length"] = up.headers["content-length"]
-        return StreamingResponse(seg(), media_type=ctype or "video/mp2t", headers=hdrs)
+        return _RelayResponse(up, chunk=1 << 18, media_type=ctype or "video/mp2t", headers=hdrs)
     try:
         await up.aread()
     finally:
@@ -519,13 +512,22 @@ async def media(sig: str, request: Request):
     c = client()
     timeout = httpx.Timeout(30.0, read=120.0)
     t0 = time.monotonic()
-    up = await c.send(c.build_request(request.method, url, headers=headers, timeout=timeout), stream=True)
-    for _ in range(4):  # the shared client doesn't follow redirects; CDN hops would reach the browser without a Location
-        if up.status_code not in (301, 302, 303, 307, 308) or not up.next_request:
-            break
-        nxt = up.next_request.url
-        await up.aclose()
-        up = await c.send(c.build_request(request.method, nxt, headers=headers, timeout=timeout), stream=True)
+    try:
+        up = await c.send(c.build_request(request.method, url, headers=headers, timeout=timeout), stream=True)
+        for _ in range(4):  # the shared client doesn't follow redirects; CDN hops would reach the browser without a Location
+            if up.status_code not in (301, 302, 303, 307, 308) or not up.next_request:
+                break
+            nxt = up.next_request.url
+            await up.aclose()
+            up = await c.send(c.build_request(request.method, nxt, headers=headers, timeout=timeout), stream=True)
+    except httpx.HTTPError as e:
+        # Never a bare 500: the player retries a 502, then falls back. (Message names the error type only:
+        # the exception text can contain the CDN link, which can contain the account key.)
+        log.warning("media upstream failed link=%s: %s", lid, type(e).__name__)
+        # The cached CDN link may be the problem (expired, refused): drop it so the next request gets a fresh one
+        # instead of every request failing until the cache expires.
+        await redis.delete(ck, fk)
+        raise HTTPException(502, {"code": "UPSTREAM", "message": f"Couldn't reach TorBox ({type(e).__name__})."})
     if (up.status_code >= 300 and up.status_code != 416):
         await up.aclose()
         await redis.delete(ck, fk)  # the signed link may have expired; the next request fetches a new one
@@ -538,14 +540,28 @@ async def media(sig: str, request: Request):
     out.setdefault("Accept-Ranges", "bytes")
     out["Cache-Control"] = "private, max-age=3600"
 
-    async def body():
-        try:
-            async for chunk in up.aiter_raw(1 << 20):  # 1 MB: 64 KB chunks kept the API CPU-bound on big 4K files
-                yield chunk
-        finally:
-            await up.aclose()
-
     if request.method == "HEAD":
         await up.aclose()
         return Response(status_code=up.status_code, headers=out, media_type=up.headers.get("content-type", "application/octet-stream"))
-    return StreamingResponse(body(), status_code=up.status_code, headers=out, media_type=up.headers.get("content-type", "application/octet-stream"))
+    return _RelayResponse(up, status_code=up.status_code, headers=out, media_type=up.headers.get("content-type", "application/octet-stream"))
+
+
+class _RelayResponse(StreamingResponse):
+    """Streams an upstream (TorBox) response and ALWAYS hands its pooled connection back.
+
+    Viewers cancel ranges all the time (every seek; every parallel range the player drops). A close placed in the
+    body generator's `finally` never runs when the viewer leaves before the first byte (the generator never
+    started), and can be cut off by the cancellation when they leave mid-stream. Each such case leaked one
+    connection; once the pool was empty every request failed (PoolTimeout -> 500). The close here runs on every
+    exit (finished, cancelled, disconnected, error) and is shielded so the cancellation can't interrupt it.
+    """
+
+    def __init__(self, up: httpx.Response, chunk: int = 1 << 20, **kw):
+        self._up = up
+        super().__init__(up.aiter_raw(chunk), **kw)  # 1 MB: 64 KB chunks kept the API CPU-bound on big 4K files
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            await asyncio.shield(self._up.aclose())

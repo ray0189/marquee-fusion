@@ -15,6 +15,8 @@ export interface RangeSource {
   read(offset: number, length: number): Promise<ArrayBuffer>;
   getSize(): Promise<number>;
   close(): void;
+  /** Movi's HttpSource: stop its own sequential stream (it would download the same bytes again). */
+  haltStreaming?(): void;
 }
 
 export interface ParallelOptions {
@@ -25,6 +27,8 @@ export interface ParallelOptions {
   maxBytes?: number;
   fetcher?: typeof fetch;
   now?: () => number;
+  /** A range that hasn't finished by then is cancelled and the wrapped source answers instead. */
+  chunkTimeoutMs?: number;
   /** How long to measure before changing the connection count. */
   adaptWindowMs?: number;
 }
@@ -44,6 +48,7 @@ export class ParallelReadAhead {
   private identity: string | null = null;
   private pausedUntil = 0;
   private failures = 0;
+  private engaged = false;
   // adaptation
   private connections: number;
   private windowStart = 0;
@@ -54,6 +59,7 @@ export class ParallelReadAhead {
   readonly maxConnections: number;
   readonly maxBytes: number;
   private adaptWindowMs: number;
+  private chunkTimeoutMs: number;
   private fetcher: typeof fetch;
   private now: () => number;
   hits = 0;
@@ -68,6 +74,7 @@ export class ParallelReadAhead {
     this.fetcher = o.fetcher ?? fetch.bind(globalThis);
     this.now = o.now ?? (() => performance.now());
     this.adaptWindowMs = o.adaptWindowMs ?? 1000;
+    this.chunkTimeoutMs = o.chunkTimeoutMs ?? 15_000;
   }
 
   get activeConnections() { return this.connections; }
@@ -82,11 +89,25 @@ export class ParallelReadAhead {
     this.streak = sequential ? this.streak + 1 : 0;
     this.lastEnd = offset + length;
     if (!sequential) this.dropOutside(offset); // a seek: cancel what is no longer wanted
-    if (this.streak >= 2 && this.size && !this.disabledReason) this.fill(offset);
+    const parallel = this.streak >= 2 && this.size > 0 && !this.disabledReason;
+    if (parallel && !this.engaged) {
+      this.engaged = true;
+      this.inner.haltStreaming?.(); // the probe's stream would otherwise keep downloading what we now fetch
+    }
+    if (!parallel) this.engaged = false;
+    if (parallel) {
+      // The exact pieces this read needs come first, even past the connection count: never a second stream.
+      if (this.now() >= this.pausedUntil) for (let i = this.index(offset); i <= this.index(offset + length - 1); i++) if (!this.chunks.has(i)) this.request(i);
+      this.fill(offset);
+    }
     const fromCache = await this.fromChunks(offset, length);
     if (fromCache) { this.hits++; return fromCache; }
     this.misses++;
-    return this.inner.read(offset, length);
+    const bytes = await this.inner.read(offset, length);
+    // Covering for a failed or timed-out piece: take the bytes, then stop the wrapped source streaming on
+    // ahead in parallel with us (that would download the same stretch twice and hold it in a second buffer).
+    if (parallel && !this.disabledReason) this.inner.haltStreaming?.();
+    return bytes;
   }
 
   private async fromChunks(offset: number, length: number): Promise<ArrayBuffer | null> {
@@ -159,6 +180,8 @@ export class ParallelReadAhead {
     const ctrl = new AbortController();
     const chunk: Chunk = { index: i, start, end, ctrl, ready: null, data: Promise.resolve(null) };
     this.inflight++;
+    // A stuck range must never freeze playback: cancel it, and the wrapped source reads those bytes itself.
+    const timer = setTimeout(() => ctrl.abort("timeout"), this.chunkTimeoutMs);
     chunk.data = (async () => {
       try {
         const r = await this.fetcher(this.url, { headers: { Range: `bytes=${start}-${end - 1}` }, signal: ctrl.signal });
@@ -180,9 +203,10 @@ export class ParallelReadAhead {
         return bytes;
       } catch {
         if (this.chunks.get(i) === chunk) this.chunks.delete(i); // the wrapped source answers instead
-        if (!ctrl.signal.aborted && ++this.failures >= 4) this.disable("repeated range failures");
+        if ((!ctrl.signal.aborted || ctrl.signal.reason === "timeout") && ++this.failures >= 4) this.disable("repeated range failures");
         return null;
       } finally {
+        clearTimeout(timer);
         this.inflight--;
         if (!this.dead && this.streak >= 2) this.fill(Math.max(start, this.lastEnd));
       }
