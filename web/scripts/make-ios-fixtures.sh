@@ -22,6 +22,9 @@ mk av1-opus-4k.webm     -f lavfi -i "$v4k" -f lavfi -i "$(tone stereo)" -c:v lib
 mk av1-flac-1080p.mkv   -f lavfi -i "$v1080" -f lavfi -i "$(tone 5.1)" -c:v libsvtav1 -preset 12 -b:v 8M -c:a flac
 mk vp9-opus-4k.webm     -f lavfi -i "$v4k" -f lavfi -i "$(tone stereo)" -c:v libvpx-vp9 -deadline realtime -cpu-used 8 -row-mt 1 -b:v 20M -c:a libopus
 mk mpeg2-ac3-1080p.ts   -f lavfi -i "$v1080" -f lavfi -i "$(tone 5.1)" -c:v mpeg2video -b:v 15M -c:a ac3
+# Same 4K HEVC streams in Matroska (stream copy) for the native-remux lane.
+[ -s hevc10-hdr10-aac-4k.mkv ] || ffmpeg -hide_banner -loglevel error -y -i hevc10-hdr10-aac-4k-hvc1.mp4 -c copy hevc10-hdr10-aac-4k.mkv
+[ -s hevc10-hdr10-eac3-4k.mkv ] || ffmpeg -hide_banner -loglevel error -y -i hevc10-hdr10-eac3-4k.mov -c copy hevc10-hdr10-eac3-4k.mkv
 # Subtitles: SRT/ASS external, embedded ASS + SRT in MKV.
 printf '1\n00:00:01,000 --> 00:00:05,000\nSRT cue one\n\n2\n00:00:06,000 --> 00:00:10,000\nSRT cue two\n' > subs.srt
 ffmpeg -hide_banner -loglevel error -y -i subs.srt subs.ass

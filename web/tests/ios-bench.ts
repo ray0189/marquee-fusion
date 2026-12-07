@@ -41,6 +41,26 @@ async function run() {
         return r;
       }
       session = plan.session as MoviSession;
+    } else if (q.get("engine") === "native") {
+      // Mediabunny remux into the browser's own player (MSE / ManagedMediaSource).
+      const { FusionSession } = await import("../src/lib/remux");
+      const fs = await FusionSession.open(src, +(q.get("start") ?? 0), "en");
+      r.openMs = performance.now() - t0;
+      const v = document.createElement("video"); v.playsInline = true; v.muted = false; v.style.cssText = "width:100%;height:100%";
+      stage.append(v); v.src = fs.url; fs.bind(v);
+      const played = performance.now();
+      await v.play().catch(() => { v.muted = true; return v.play(); });
+      let first: number | null = null; let waits = 0, waitMs = 0, waitAt = 0;
+      v.addEventListener("waiting", () => { if (first !== null) { waits++; waitAt = performance.now(); } });
+      v.addEventListener("playing", () => { if (waitAt) { waitMs += performance.now() - waitAt; waitAt = 0; } });
+      (v as HTMLVideoElement & { requestVideoFrameCallback(cb: () => void): void }).requestVideoFrameCallback(() => { first = performance.now() - played; });
+      const start0 = v.currentTime;
+      await new Promise(res => setTimeout(res, secs * 1000));
+      const qy = v.getVideoPlaybackQuality();
+      Object.assign(r, { firstFrameMs: first === null ? null : (played - t0) + first, position: v.currentTime, played: v.currentTime - start0, presented: qy.totalVideoFrames - qy.droppedVideoFrames,
+        dropped: qy.droppedVideoFrames, rebuffers: waits, rebufferMs: Math.round(waitMs), videoWidth: v.videoWidth, codec: fs.videoCodecString, audio: fs.audios.map(a => `${a.codec}${a.copy ? "" : "->" + a.out}`), wallSecs: secs });
+      fs.destroy();
+      return r;
     } else session = await MoviSession.open(src, +(q.get("start") ?? 0), "en");
     r.openMs = performance.now() - t0;
     session.mount(stage);
