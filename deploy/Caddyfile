@@ -26,6 +26,10 @@
 		# .env to switch enforcement off without editing this file if a browser misbehaves.
 		{$CSP_HEADER:Content-Security-Policy} "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://www.gstatic.com; worker-src 'self' blob:; connect-src 'self' https: blob: data:; img-src 'self' data: blob: https://image.tmdb.org; media-src 'self' blob: data: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 		Cross-Origin-Opener-Policy same-origin
+		# With COOP this makes the page cross-origin isolated in Chromium/Firefox: SharedArrayBuffer for Movi's
+		# zero-copy transport and threaded FFmpeg-WASM. "credentialless" (not require-corp) keeps TMDB images, the
+		# Cast sender and CDN media loading without CORP headers; Safari ignores the value and stays as before.
+		Cross-Origin-Embedder-Policy credentialless
 		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
 		X-Robots-Tag "noindex, nofollow"
 		-Server
