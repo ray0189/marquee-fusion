@@ -64,10 +64,10 @@ export class ParallelReadAhead {
     this.minConnections = Math.max(1, o.minConnections ?? 1);
     this.maxConnections = Math.min(8, Math.max(this.minConnections, o.maxConnections ?? 8));
     this.maxBytes = Math.max(this.chunkBytes * 2, o.maxBytes ?? 96 << 20);
-    this.connections = Math.min(this.maxConnections, Math.max(this.minConnections, 2));
+    this.connections = Math.min(this.maxConnections, Math.max(this.minConnections, 4));
     this.fetcher = o.fetcher ?? fetch.bind(globalThis);
     this.now = o.now ?? (() => performance.now());
-    this.adaptWindowMs = o.adaptWindowMs ?? 2000;
+    this.adaptWindowMs = o.adaptWindowMs ?? 1000;
   }
 
   get activeConnections() { return this.connections; }
@@ -195,6 +195,12 @@ export class ParallelReadAhead {
     for (const c of this.chunks.values()) c.ctrl.abort();
     this.chunks.clear();
   }
+}
+
+/** Read-ahead memory: ~16 s of an 80 Mbps remux on desktop; phones keep it small (Safari evicts big tabs). */
+export function parallelBudgetMB(device: { userAgent: string; maxTouchPoints: number }): number {
+  const mobile = /iPhone|iPad|iPod|Android/i.test(device.userAgent) || (/Macintosh/i.test(device.userAgent) && device.maxTouchPoints > 1);
+  return mobile ? 48 : 160;
 }
 
 /** Wrap an HttpSource: read() goes through the parallel read-ahead, every other member is the original. */

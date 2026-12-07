@@ -1,10 +1,10 @@
 import type { CustomSource, CustomSourceOptions } from "mediabunny";
 import { HttpSource } from "movi-player/demuxer";
-import { withParallelReadAhead } from "./parallel-source";
+import { parallelBudgetMB, withParallelReadAhead } from "./parallel-source";
 
 /** Movi owns range transport; Mediabunny owns parsing. No second prefetch/cache policy. */
 export function createFusionSource(mb: { CustomSource: new (options: CustomSourceOptions) => CustomSource }, url: string): CustomSource {
-  const transport = withParallelReadAhead(new HttpSource(url, {}, 32), url, { maxBytes: 64 << 20 });
+  const transport = withParallelReadAhead(new HttpSource(url, {}, 32), url, { maxBytes: parallelBudgetMB(navigator) << 20 });
   let reads: Promise<unknown> = Promise.resolve();
   return new mb.CustomSource({
     getSize: () => transport.getSize(),

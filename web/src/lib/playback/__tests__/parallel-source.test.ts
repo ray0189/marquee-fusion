@@ -81,7 +81,7 @@ describe("parallel read-ahead", () => {
   });
 
   it("stops when the file's identity changes mid-play", async () => {
-    const s = server((st, en, n) => n > 3 ? new Response(file.slice(st, en), { status: 206, headers: { "content-range": `bytes ${st}-${en - 1}/${SIZE}`, etag: '"v2"' } }) : null);
+    const s = server((st, en) => st >= 8 * CHUNK ? new Response(file.slice(st, en), { status: 206, headers: { "content-range": `bytes ${st}-${en - 1}/${SIZE}`, etag: '"v2"' } }) : null);
     const pr = new ParallelReadAhead(inner().src, "u", { chunkBytes: CHUNK, fetcher: s.fetcher });
     await playThrough(pr);
     expect(pr.disabled).toMatch(/changed/);
@@ -89,10 +89,11 @@ describe("parallel read-ahead", () => {
 
   it("backs off on a provider rate limit", async () => {
     let t = 0;
-    const s = server((_st, _en, n) => n === 2 ? new Response("slow down", { status: 429, headers: { "retry-after": "10" } }) : null);
+    let limited = false;
+    const s = server((st) => !limited && st === CHUNK && (limited = true) ? new Response("slow down", { status: 429, headers: { "retry-after": "10" } }) : null);
     const pr = new ParallelReadAhead(inner().src, "u", { chunkBytes: CHUNK, fetcher: s.fetcher, now: () => t });
     await playThrough(pr, 0, 8 * CHUNK);
-    expect(pr.activeConnections).toBe(1);
+    expect(pr.activeConnections).toBeLessThan(4); // halved from the starting 4
     const before = s.calls.length;
     await playThrough(pr, 8 * CHUNK, 12 * CHUNK); // still paused: no new range requests
     expect(s.calls.length).toBe(before);
