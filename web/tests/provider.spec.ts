@@ -25,3 +25,24 @@ test("existing UI provider follows Movi's single clock, seek and controls", asyn
   expect(result.after).toBeCloseTo(7, 0);
   expect(result.events).toContain("playing");
 });
+
+
+test("suspended audio resolves upstream play but reaches muted autoplay recovery", async ({ page }) => {
+  await page.route("**/", route => route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" }));
+  await page.goto("/");
+  const result = await page.evaluate(async () => {
+    const { mount } = await import("/tests/provider-harness.tsx");
+    const harness = await mount({ blockUnmutedAudio: true });
+    try {
+      const url = harness.session.url;
+      const deadline = performance.now() + 10000;
+      while ((!harness.events.includes("autoplay-blocked") || (harness.player?.currentTime ?? 0) < .5) && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
+      return { recovered: harness.events.includes("autoplay-blocked"), muted: harness.player?.muted,
+        position: harness.player?.currentTime, sameSession: harness.session.url === url };
+    } finally { harness.destroy(); }
+  });
+  expect(result.recovered).toBe(true);
+  expect(result.muted).toBe(true);
+  expect(result.position).toBeGreaterThan(.5);
+  expect(result.sameSession).toBe(true);
+});

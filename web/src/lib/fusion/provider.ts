@@ -61,7 +61,16 @@ export class FusionProvider implements MediaProviderAdapter {
     this.ctx.notify("loaded-data");
     await this.ctx.delegate.ready({ duration: session.duration, buffered: new TimeRange(), seekable: new TimeRange(0, session.duration) });
   }
-  async play() { await this.session!.player.play(); }
+  async play() {
+    const player = this.session!.player;
+    await player.play();
+    // Movi resolves even when Safari leaves AudioContext.resume() pending. Let Vidstack's existing
+    // autoplay-failure flow retry muted and offer a gesture, rather than claiming a successful start.
+    if (!player.getMuted() && player.isAudioBlockedSuspended()) {
+      player.pause();
+      throw new DOMException("Tap to enable playback audio on this browser.", "NotAllowedError");
+    }
+  }
   async pause() { this.session?.player.pause(); }
   setCurrentTime(time: number) { void this.session?.player.seek(time).catch(error => this.ctx.notify("error", { code: 3, message: String(error) })); }
   setMuted(muted: boolean) { this.session?.player.setMuted(muted); this.volumeChanged(); }

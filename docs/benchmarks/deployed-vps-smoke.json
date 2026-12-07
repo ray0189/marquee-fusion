@@ -1,0 +1,212 @@
+{
+  "testedSite": "https://test.raystro.win",
+  "started": "2026-12-07T01:44:09.841Z",
+  "browser": "158.0.8127.108",
+  "environment": "Brave on Apple M1 Mac; not an iOS device",
+  "cases": [
+    {
+      "case": "hevc-dts",
+      "expectedCodecHints": {
+        "resolution": 2160,
+        "source": "remux",
+        "codec": "hevc",
+        "hdr": [],
+        "audio": [
+          "dtshd",
+          "dts"
+        ],
+        "container": "mkv",
+        "flags": []
+      },
+      "decodedFramesAtFirstObservation": 64,
+      "firstObservedFramesMs": 5516,
+      "decoderConfigurations": [
+        {
+          "codec": "hvc1.2.4.H153.b0",
+          "width": 3840,
+          "height": 2160,
+          "hardwareAcceleration": "prefer-hardware",
+          "colorSpace": {
+            "primaries": "bt2020",
+            "transfer": "pq",
+            "matrix": "bt2020-ncl"
+          }
+        },
+        {
+          "codec": "hvc1.2.4.H153.b0",
+          "width": 3840,
+          "height": 2160,
+          "hardwareAcceleration": "prefer-hardware",
+          "colorSpace": {
+            "primaries": "bt2020",
+            "transfer": "pq",
+            "matrix": "bt2020-ncl"
+          }
+        }
+      ],
+      "webAudioBufferChannelCounts": {
+        "1": 1,
+        "2": 19
+      },
+      "pause": true,
+      "positionBeforePause": 0,
+      "positionAfterResume": 2,
+      "seekTargetSeconds": 90,
+      "seekResumed": true,
+      "seekMs": 5026,
+      "sourceLocked": true,
+      "playRequests": [
+        {
+          "mode": "direct",
+          "sameSource": true
+        }
+      ],
+      "apiFailures": [],
+      "consoleErrors": [
+        "Loading the script '[URL]' violates the following Content Security Policy directive: \"script-src 'self' 'wasm-unsafe-eval' [URL]\". Note that 'script-src-elem' was not explicitly set, so 'script-src' is used as a fallback. The action has been blocked."
+      ]
+    },
+    {
+      "case": "hevc-truehd",
+      "expectedCodecHints": {
+        "resolution": 2160,
+        "source": "remux",
+        "codec": "hevc",
+        "hdr": [
+          "HDR10+"
+        ],
+        "audio": [
+          "truehd"
+        ],
+        "container": "mkv",
+        "flags": []
+      },
+      "decodedFramesAtFirstObservation": 149,
+      "firstObservedFramesMs": 5228,
+      "decoderConfigurations": [
+        {
+          "codec": "hvc1.2.4.H153.b0",
+          "width": 3840,
+          "height": 2160,
+          "hardwareAcceleration": "prefer-hardware",
+          "colorSpace": {
+            "primaries": "bt2020",
+            "transfer": "pq",
+            "matrix": "bt2020-ncl"
+          }
+        },
+        {
+          "codec": "hvc1.2.4.H153.b0",
+          "width": 3840,
+          "height": 2160,
+          "hardwareAcceleration": "prefer-hardware",
+          "colorSpace": {
+            "primaries": "bt2020",
+            "transfer": "pq",
+            "matrix": "bt2020-ncl"
+          }
+        }
+      ],
+      "webAudioBufferChannelCounts": {
+        "1": 1,
+        "2": 51
+      },
+      "pause": true,
+      "positionBeforePause": 4,
+      "positionAfterResume": 5,
+      "seekTargetSeconds": 90,
+      "seekResumed": true,
+      "seekMs": 3014,
+      "sourceLocked": true,
+      "playRequests": [
+        {
+          "mode": "direct",
+          "sameSource": true
+        }
+      ],
+      "apiFailures": [],
+      "consoleErrors": [
+        "Loading the script '[URL]' violates the following Content Security Policy directive: \"script-src 'self' 'wasm-unsafe-eval' [URL]\". Note that 'script-src-elem' was not explicitly set, so 'script-src' is used as a fallback. The action has been blocked."
+      ]
+    },
+    {
+      "case": "av1-opus",
+      "expectedCodecHints": {
+        "resolution": 2160,
+        "source": "bluray",
+        "codec": "av1",
+        "hdr": [
+          "HDR"
+        ],
+        "audio": [
+          "opus"
+        ],
+        "container": "mkv",
+        "flags": []
+      },
+      "decodedFramesAtFirstObservation": 125,
+      "firstObservedFramesMs": 5397,
+      "decoderConfigurations": [
+        {
+          "codec": "av01.0.12M.10",
+          "width": 3840,
+          "height": 2160,
+          "colorSpace": {
+            "primaries": "bt2020",
+            "transfer": "pq",
+            "matrix": "bt2020-ncl"
+          }
+        }
+      ],
+      "webAudioBufferChannelCounts": {
+        "1": 1,
+        "2": 38
+      },
+      "pause": true,
+      "positionBeforePause": 2,
+      "positionAfterResume": 3,
+      "seekTargetSeconds": 90,
+      "seekResumed": true,
+      "seekMs": 3536,
+      "sourceLocked": true,
+      "playRequests": [
+        {
+          "mode": "direct",
+          "sameSource": true
+        }
+      ],
+      "apiFailures": [],
+      "consoleErrors": [
+        "Loading the script '[URL]' violates the following Content Security Policy directive: \"script-src 'self' 'wasm-unsafe-eval' [URL]\". Note that 'script-src-elem' was not explicitly set, so 'script-src' is used as a fallback. The action has been blocked."
+      ]
+    }
+  ],
+  "ios": {
+    "reportedDevices": [
+      "iPhone 17 Pro",
+      "M1 iPad Pro"
+    ],
+    "reportedFailure": "black screen, no playback",
+    "confirmedOnPhysicalDevice": false,
+    "identifiedIntegrationDefect": "provider did not reject play() when Movi reported an unmuted AudioContext still blocked/suspended",
+    "candidateFix": "reject with NotAllowedError and invoke existing muted-autoplay/tap-for-sound recovery; file and quality unchanged",
+    "regressionChecksPassed": 2
+  },
+  "limitations": [
+    "No physical iOS reproduction or verified iOS fix yet",
+    "No physical HDR luminance or A/V-loopback measurement",
+    "Audio switching was not exercised",
+    "Stereo Web Audio buffers observed; speaker/channel matrix not physically verified",
+    "PGS selection and continued playback exercised, visible subtitle composition not confirmed"
+  ],
+  "serverConfigurationChanges": false,
+  "pgs": {
+    "pgsOptionCount": 1,
+    "pgsSelected": "true",
+    "pgsAfter": {
+      "time": 608,
+      "frames": 574
+    }
+  },
+  "ancillaryConsoleIssue": "Cloudflare analytics beacon blocked by existing CSP; no corresponding playback API failures observed"
+}
