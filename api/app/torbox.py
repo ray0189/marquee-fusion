@@ -254,3 +254,42 @@ def normalize_stream(data: dict) -> dict:
         "subtitles": meta.get("subtitles") or [],
         "video": meta.get("video") or {},
     }
+
+
+def strip_key(url: str, key: str) -> str | None:
+    """The CDN link without any query parameter whose value is the account key; None if the key sits
+    anywhere else in the link (path, fragment) or no parameter held it."""
+    from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+    if not key:
+        return None
+    parts = urlsplit(url)
+    query = parse_qsl(parts.query, keep_blank_values=True)
+    kept = [(k, v) for k, v in query if v != key]
+    if len(kept) == len(query):
+        return None
+    out = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(kept), parts.fragment))
+    return None if key in out else out
+
+
+async def keyless_link(raw: str) -> str | None:
+    """A browser-safe CDN link: the same file with the account key removed, if TorBox's CDN serves it that way.
+    Checked with a 1-byte request; the answer is remembered for an hour so playback isn't slowed down."""
+    key = await store.torbox_key()
+    stripped = strip_key(raw, key)
+    if not stripped:
+        return None
+    if await redis.get("tb:keyless") == "no":
+        return None
+    try:
+        r = await client().get(stripped, headers={"Range": "bytes=0-0"}, timeout=5, follow_redirects=True)
+        # A real file answer, not an error page: 206 for exactly byte 0, and no key anywhere along the redirects.
+        ok = (r.status_code == 206 and r.headers.get("content-range", "").startswith("bytes 0-0/")
+              and key not in str(r.url) and all(key not in str(h.url) for h in r.history))
+    except Exception:  # noqa: BLE001
+        ok = False
+    if not ok:
+        await redis.setex("tb:keyless", 3600, "no")
+        log.info("TorBox CDN needs the key in the link; files stay on the relay")
+        return None
+    return stripped

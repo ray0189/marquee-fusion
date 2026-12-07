@@ -169,6 +169,11 @@ async def play(
             await redis.setex(f"dlraw:{item['id']}:{f['id']}", 480, raw)
         proxy = f"/api/media/{security.sign_media(item['id'], f['id'], link_id, device_id)}"
         if await tb.embeds_secret(raw):
+            from . import torbox as tbx
+
+            if safe := await tbx.keyless_link(raw):
+                # TorBox's CDN serves the file without the key: everyone streams direct, nothing secret leaves.
+                return {**base, "url": safe, "proxy": proxy, "mime": _mime(f["name"]), "direct": True}
             return {**base, "url": proxy, "proxy": proxy, "mime": _mime(f["name"]), "proxied": True}
         ck = f"play:{info_hash}:{f['id']}:{ip}"
         url = await redis.get(ck)

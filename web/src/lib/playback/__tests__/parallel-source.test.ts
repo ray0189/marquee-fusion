@@ -1,0 +1,117 @@
+import { describe, expect, it } from "vitest";
+import { ParallelReadAhead } from "../../fusion/parallel-source";
+
+const SIZE = 64 * 1024;
+const CHUNK = 4 * 1024;
+const file = new Uint8Array(SIZE).map((_, i) => i % 251);
+
+/** A server answering Range requests; `tweak` can rewrite an answer. */
+function server(tweak?: (start: number, end: number, n: number) => Response | null) {
+  const calls: Array<{ start: number; end: number; aborted: () => boolean }> = [];
+  let open = 0, peak = 0;
+  const fetcher = (async (_url: string, init: RequestInit) => {
+    const [, a, b] = /bytes=(\d+)-(\d+)/.exec((init.headers as Record<string, string>).Range)!;
+    const start = +a, end = +b + 1;
+    calls.push({ start, end, aborted: () => !!init.signal?.aborted });
+    open++; peak = Math.max(peak, open);
+    await new Promise((r) => setTimeout(r, 5));
+    open--;
+    const custom = tweak?.(start, end, calls.length);
+    if (custom) return custom;
+    return new Response(file.slice(start, end), { status: 206, headers: { "content-range": `bytes ${start}-${end - 1}/${SIZE}`, etag: '"v1"' } });
+  }) as unknown as typeof fetch;
+  return { fetcher, calls, peak: () => peak };
+}
+
+const inner = () => {
+  const reads: Array<[number, number]> = [];
+  return { reads, src: { getSize: async () => SIZE, close() {}, read: async (o: number, l: number) => { reads.push([o, l]); return file.slice(o, o + l).buffer; } } };
+};
+
+async function playThrough(pr: ParallelReadAhead, from = 0, to = SIZE, step = 1024) {
+  for (let o = from; o < to; o += step) {
+    const got = new Uint8Array(await pr.read(o, Math.min(step, to - o)));
+    expect(got).toEqual(file.slice(o, o + got.length)); // never a wrong byte, whatever path served it
+  }
+}
+
+describe("parallel read-ahead", () => {
+  it("serves sequential reads from verified parallel ranges, within the connection and memory limits", async () => {
+    const s = server(), i = inner();
+    const pr = new ParallelReadAhead(i.src, "u", { chunkBytes: CHUNK, maxBytes: 8 * CHUNK, fetcher: s.fetcher });
+    await playThrough(pr);
+    expect(pr.hits).toBeGreaterThan(pr.misses);
+    expect(s.peak()).toBeLessThanOrEqual(8);
+    expect(pr.heldBytes).toBeLessThanOrEqual(8 * CHUNK);
+  });
+
+  it("adds connections while that raises throughput", async () => {
+    // Each range takes 20 ms however many run at once, so more connections means more bytes per second.
+    const big = new Uint8Array(4 << 20).map((_, k) => k % 253), C = 32 << 10;
+    const fetcher = (async (_u: string, init: RequestInit) => {
+      const [, a, b] = /bytes=(\d+)-(\d+)/.exec((init.headers as Record<string, string>).Range)!;
+      await new Promise((r) => setTimeout(r, 20));
+      return new Response(big.slice(+a, +b + 1), { status: 206, headers: { "content-range": `bytes ${a}-${b}/${big.length}` } });
+    }) as unknown as typeof fetch;
+    const src = { getSize: async () => big.length, close() {}, read: async (o: number, l: number) => big.slice(o, o + l).buffer };
+    const pr = new ParallelReadAhead(src, "u", { chunkBytes: C, maxBytes: 64 * C, fetcher, adaptWindowMs: 60 });
+    for (let o = 0; o < big.length; o += 8192) await pr.read(o, 8192);
+    expect(pr.activeConnections).toBeGreaterThan(2);
+    expect(pr.activeConnections).toBeLessThanOrEqual(8);
+  });
+
+  it("stays between 1 and 8 connections", () => {
+    const pr = new ParallelReadAhead(inner().src, "u", { maxConnections: 20, minConnections: 0 });
+    expect(pr.maxConnections).toBe(8);
+    expect(pr.minConnections).toBe(1);
+  });
+
+  it("rejects a 200 (whole file) answer and switches the parallel path off", async () => {
+    const s = server(() => new Response(file, { status: 200 })), i = inner();
+    const pr = new ParallelReadAhead(i.src, "u", { chunkBytes: CHUNK, fetcher: s.fetcher });
+    await playThrough(pr, 0, 16 * CHUNK);
+    expect(pr.disabled).toMatch(/did not match/);
+  });
+
+  it("rejects a Content-Range for other bytes", async () => {
+    const s = server((st, en) => new Response(file.slice(st, en), { status: 206, headers: { "content-range": `bytes ${st + 1}-${en}/${SIZE}` } }));
+    const pr = new ParallelReadAhead(inner().src, "u", { chunkBytes: CHUNK, fetcher: s.fetcher });
+    await playThrough(pr, 0, 16 * CHUNK);
+    expect(pr.disabled).toMatch(/did not match/);
+  });
+
+  it("stops when the file's identity changes mid-play", async () => {
+    const s = server((st, en, n) => n > 3 ? new Response(file.slice(st, en), { status: 206, headers: { "content-range": `bytes ${st}-${en - 1}/${SIZE}`, etag: '"v2"' } }) : null);
+    const pr = new ParallelReadAhead(inner().src, "u", { chunkBytes: CHUNK, fetcher: s.fetcher });
+    await playThrough(pr);
+    expect(pr.disabled).toMatch(/changed/);
+  });
+
+  it("backs off on a provider rate limit", async () => {
+    let t = 0;
+    const s = server((_st, _en, n) => n === 2 ? new Response("slow down", { status: 429, headers: { "retry-after": "10" } }) : null);
+    const pr = new ParallelReadAhead(inner().src, "u", { chunkBytes: CHUNK, fetcher: s.fetcher, now: () => t });
+    await playThrough(pr, 0, 8 * CHUNK);
+    expect(pr.activeConnections).toBe(1);
+    const before = s.calls.length;
+    await playThrough(pr, 8 * CHUNK, 12 * CHUNK); // still paused: no new range requests
+    expect(s.calls.length).toBe(before);
+    t = 11_000;
+    await playThrough(pr, 12 * CHUNK, SIZE);
+    expect(s.calls.length).toBeGreaterThan(before);
+  });
+
+  it("cancels in-flight ranges on a seek and on close", async () => {
+    const s = server();
+    const pr = new ParallelReadAhead(inner().src, "u", { chunkBytes: CHUNK, maxBytes: 4 * CHUNK, fetcher: s.fetcher });
+    await pr.read(0, 512); await pr.read(512, 512); await pr.read(1024, 512);
+    const pending = s.calls.slice();
+    await pr.read(SIZE - 1024, 512); // far seek
+    expect(pending.some((c) => c.start >= 2 * CHUNK && c.aborted())).toBe(true);
+    await pr.read(SIZE - 512, 256); await pr.read(SIZE - 256, 256);
+    const inFlight = s.calls.slice(-1)[0];
+    pr.close();
+    expect(inFlight.aborted()).toBe(true);
+    expect(pr.heldBytes).toBe(0);
+  });
+});
