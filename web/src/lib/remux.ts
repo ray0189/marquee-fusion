@@ -69,8 +69,7 @@ export class FusionSession {
     return next;
   }
   private pendingSeek: number | null = null;
-  /** One lane (audio and video together) normally. Files with DTS/TrueHD audio get two lanes (video, audio), each
-   *  with its own SourceBuffer, so the copied video never waits on audio converted on the device. */
+  /** One session manages separate audio/video SourceBuffers on the same browser media timeline. */
   private lanes: Lane[] = [];
   /** Bytes pushed into the player so far: lets the watchdog tell "slow" from "stuck". */
   get appended() {
@@ -147,8 +146,6 @@ export class FusionSession {
     }
     const best = this.audios.reduce((bi, a, i, all) => (audioScore(a, preferredLang) > audioScore(all[bi], preferredLang) ? i : bi), 0);
     this.audioIndex = this.audios.length ? best : 0;
-    // Split lanes when any track is decoded on the device with a decoder that hands audio back more slowly than
-    // the copied video arrives (DTS, TrueHD): one combined stream made the video wait for it (90 s chunks).
   }
 
   /** Lossless PCM packaging when MSE supports FLAC; never substitute a lossy encoder. */

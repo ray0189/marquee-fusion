@@ -544,7 +544,7 @@ export function Player(p: Props) {
                 applyPreferredAudio(list);
               }
             }}
-            onEnded={() => p.next && p.onNext()}
+            onEnded={() => setShowNext(!!p.next)}
             onError={(detail) => {
               if (ready.mode !== "hls") return void fallback(ready.mode as Stage);
               const why = [detail?.code, detail?.message].filter(Boolean).join(" ");

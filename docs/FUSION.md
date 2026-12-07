@@ -14,7 +14,7 @@ MME's SDK, worker pipeline, custom Rust core, libav codec artifacts, feature fla
 
 ## Invariants
 
-- No automatic release/file replacement or server-transcoding fallback. An unsupported source produces an actionable error and leaves source selection to the viewer.
+- No automatic release/file replacement, episode advancement or server-transcoding fallback. Next-episode controls remain manual. An unsupported source produces an actionable error and leaves source selection to the viewer.
 - CDN/proxy retries refer to the same resolved file. Failed probes are disposed before the next route is opened. Timed-out probes are aborted.
 - Seek/restart/audio-switch operations are serialized. A newer out-of-buffer seek is retained while an older one completes.
 - Encoded video packets and decoder configuration are preserved. HDR metadata is passed through the muxer; actual HDR output depends on the browser, OS and display.
