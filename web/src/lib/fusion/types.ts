@@ -5,8 +5,8 @@ export interface FusionAudio {
   lang: string;
   codec: string;
   copy: boolean; // false => converted in the browser (see `out`)
-  out: "aac" | "flac" | null; // codec used when converting
-  channels: number; // of the source track; 7.1 (TrueHD, DTS-HD MA) is mixed down to stereo when converted
+  out: "flac" | null; // codec used when converting
+  channels: number; // Source channel count; conversion never implicitly downmixes.
 }
 
 /** Every audio track in the file, playable or not. */

@@ -13,9 +13,9 @@ panel, inviting friends and putting it online with a Cloudflare Tunnel.
 
 - **Invite links, no accounts.** One link per person, up to 5 devices each, so it can't be passed around. You can
   see each person's devices in admin and revoke links or devices at any time.
-- **Plays almost anything in the browser.** It uses direct play where it can, otherwise it converts the file in the
-  browser (MKV, AC-3/E-AC-3 audio, any audio language) and falls back to TorBox's transcoder for the rest. Works on
-  iPhone, Android, desktop and TV browsers.
+- **Marquee Fusion playback.** Movi HTTP ranges and Mediabunny remuxing feed one native browser A/V pipeline.
+  The selected file and video quality stay fixed; unsupported playback asks for a manual source/device choice.
+  See [capabilities and limitations](docs/FUSION.md).
 - **Player.** Audio and subtitle switching, subtitles matched to the file with a sync control, speed, volume boost
   up to 200%, double-tap to skip, Chromecast and AirPlay.
 - **Sensible defaults.** Optional English-only sources and audio, adult releases blocked everywhere, recent
@@ -138,17 +138,15 @@ Four layers; each film uses the first one that works on the viewer's device:
    says so start at once, without reading the file first.
 2. **Browser remux, audio copied.** The browser reads the file with range requests, copies the video untouched
    into fragmented MP4 and feeds it to the player through Media Source Extensions.
-3. **Browser remux, audio decoded on the device.** Same, but the audio is decoded in the browser
-   (Dolby Digital AC-3/E-AC-3, **DTS** and **Dolby TrueHD**, via WebAssembly decoders that are only downloaded
-   when a film needs them) and re-encoded to AAC or FLAC; 7.1 is mixed down to stereo. Video and audio run in
-   separate lanes with their own buffers, so the copied video never waits for the audio, and switching audio
-   language only restarts the sound. Blu-ray (open-GOP) encodes are copied with the file's own key frames, so
-   chunks arrive every second and seeks start at the nearest key frame instead of the beginning.
-4. **TorBox transcode.** The last resort: Dolby Vision on non-Apple devices, or video the device can't decode.
+3. **Browser remux, compatible audio conversion.** Ordinary non-native audio can be decoded and packed
+   into 24-bit FLAC without reducing channel count. DTS/TrueHD/E-AC-3 require native bitstream playback;
+   there is no automatic lossy-core, stereo or object-audio-stripping fallback.
+4. **Unsupported.** Playback stops with an explanation. Fusion never automatically requests a TorBox transcode
+   or replaces the selected file. Choose a different source/device manually.
 
-If a layer fails mid-play, the player steps down to the next one at the same second. Sources are ranked per
-device so files that play without layer 4 come first. If TorBox's download link embeds your account key (it
-does), the file is relayed through your server instead, so the key never reaches a browser.
+Direct playback can retry through the browser remux at the same position using the same resolved file.
+It never steps down to a lower-quality source. If TorBox's download link embeds your account key, the file
+is relayed through your server instead, so the key never reaches a browser.
 
 ## Development
 

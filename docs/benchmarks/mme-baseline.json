@@ -1,0 +1,28 @@
+{
+  "revision": "a198707",
+  "date": "2026-12-07T00:50:46.258Z",
+  "results": [
+    {
+      "file": "fusion-fixture.mp4",
+      "engine": "mme",
+      "startupMs": 1154.800000000745,
+      "seekMs": 5.599999999627471,
+      "totalFrames": 89,
+      "droppedFrames": 6,
+      "position": 9.147273,
+      "errors": [],
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+    },
+    {
+      "file": "fusion-fixture.mkv",
+      "engine": "mme",
+      "startupMs": 108.5,
+      "seekMs": 13.699999999254942,
+      "totalFrames": 82,
+      "droppedFrames": 0,
+      "position": 9.144582,
+      "errors": [],
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+    }
+  ]
+}

@@ -7,6 +7,8 @@ export async function fixture(width: number, height: number, mkv = false) {
   const output = new Output({ target, format: mkv ? new MkvOutputFormat() : new Mp4OutputFormat({ fastStart: "in-memory" }) });
   const video = new CanvasSource(canvas, { codec: "avc", bitrate: 4_000_000, keyFrameInterval: 1 });
   const audio = new AudioSampleSource({ codec: "aac", bitrate: 128_000 });
+  const secondAudio = new AudioSampleSource({ codec: "aac", bitrate: 128_000 });
+  output.addAudioTrack(secondAudio, { languageCode: "fra", name: "French" });
   output.addVideoTrack(video, { frameRate: 24 });
   output.addAudioTrack(audio, { languageCode: "eng", name: "English" });
   await output.start();
@@ -26,10 +28,11 @@ export async function fixture(width: number, height: number, mkv = false) {
         const samples = new Float32Array(4800 * 2);
         for (let n = 0; n < 4800; n++) samples[2 * n] = samples[2 * n + 1] = .1 * Math.sin(2 * Math.PI * 440 * (i * 4800 + n) / 48000);
         const sample = new AudioSample({ data: samples, format: "f32", sampleRate: 48000, numberOfChannels: 2, timestamp: i / 10 });
-        await audio.add(sample);
+        await Promise.all([audio.add(sample), secondAudio.add(sample)]);
         sample.close();
       }
       audio.close();
+      secondAudio.close();
     })(),
   ]);
   await output.finalize();

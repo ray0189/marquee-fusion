@@ -1,70 +1,98 @@
 {
-  "date": "2026-12-07T00:46:58.330Z",
+  "date": "2026-12-07T00:54:37.342Z",
   "fixture": "12s synthetic H.264/AAC, 24fps, flat background and moving rectangle; not representative HDR or remux bitrate",
   "results": [
     {
       "browserName": "chromium",
       "file": "720p.mp4",
       "engine": "native",
-      "startupMs": 432.5,
-      "seekMs": 8.5,
-      "position": 9.142955,
+      "startupMs": 337.7999999988824,
+      "seekMs": 5.699999999254942,
+      "position": 9.144941,
       "width": 1280,
       "height": 720,
       "totalFrames": 83,
       "droppedFrames": 0,
       "appendedBytes": null,
-      "heapBytes": 8615265,
+      "heapBytes": 8615527,
       "errors": [],
-      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+      "decoderProperties": {
+        "kVideoDecoderName": "VideoToolboxVideoDecoder",
+        "kResolution": "1280x720",
+        "kIsPlatformAudioDecoder": "false",
+        "kAudioDecoderName": "FFmpegAudioDecoder",
+        "kIsPlatformVideoDecoder": "true"
+      }
     },
     {
       "browserName": "chromium",
       "file": "720p.mp4",
       "engine": "fusion",
-      "startupMs": 90.90000000037253,
-      "seekMs": 6.5,
-      "position": 9.13159,
+      "startupMs": 146,
+      "seekMs": 5.5,
+      "position": 9.149349,
       "width": 1280,
       "height": 720,
       "totalFrames": 83,
       "droppedFrames": 0,
       "appendedBytes": 173967,
-      "heapBytes": 17135345,
+      "heapBytes": 19140042,
       "errors": [],
-      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+      "decoderProperties": {
+        "kVideoDecoderName": "VideoToolboxVideoDecoder",
+        "kAudioDecoderName": "FFmpegAudioDecoder",
+        "kResolution": "1280x720",
+        "kIsPlatformVideoDecoder": "true",
+        "kIsPlatformAudioDecoder": "false"
+      }
     },
     {
       "browserName": "chromium",
       "file": "4k.mkv",
       "engine": "native",
-      "startupMs": 79.59999999962747,
-      "seekMs": 29.200000001117587,
-      "position": 9.139964,
+      "startupMs": 60.40000000037253,
+      "seekMs": 31.300000000745058,
+      "position": 9.140341,
       "width": 3840,
       "height": 2160,
       "totalFrames": 83,
       "droppedFrames": 0,
       "appendedBytes": null,
-      "heapBytes": 8612137,
+      "heapBytes": 8612343,
       "errors": [],
-      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+      "decoderProperties": {
+        "kVideoDecoderName": "VideoToolboxVideoDecoder",
+        "kResolution": "3840x2160",
+        "kIsPlatformAudioDecoder": "false",
+        "kAudioDecoderName": "FFmpegAudioDecoder",
+        "kIsPlatformVideoDecoder": "true"
+      }
     },
     {
       "browserName": "chromium",
       "file": "4k.mkv",
       "engine": "fusion",
-      "startupMs": 91.19999999925494,
-      "seekMs": 12.800000000745058,
-      "position": 9.130723,
+      "startupMs": 94.5,
+      "seekMs": 15.599999999627471,
+      "position": 9.146825,
       "width": 3840,
       "height": 2160,
-      "totalFrames": 82,
+      "totalFrames": 83,
       "droppedFrames": 0,
       "appendedBytes": 279442,
-      "heapBytes": 16866164,
+      "heapBytes": 17455735,
       "errors": [],
-      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+      "decoderProperties": {
+        "kVideoDecoderName": "VideoToolboxVideoDecoder",
+        "kAudioDecoderName": "FFmpegAudioDecoder",
+        "kResolution": "3840x2160",
+        "kIsPlatformVideoDecoder": "true",
+        "kIsPlatformAudioDecoder": "false"
+      }
     }
   ]
 }

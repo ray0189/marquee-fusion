@@ -1,15 +1,10 @@
-import { resolve } from "node:path";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
 process.env.VITE_APP_NAME ||= "Marquee";
 export default defineConfig({
   plugins: [react()],
-  resolve: {
-    alias: [{ find: /^rvfc-polyfill$/, replacement: resolve(__dirname, "src/lib/fusion/shims/rvfc-polyfill.ts") }],
-    dedupe: ["mediabunny", "jassub"],
-  },
-  optimizeDeps: { exclude: ["jassub"], include: ["jassub > throughput", "jassub > abslink", "jassub > abslink/w3c", "jassub > lfa-ponyfill"] },
+  resolve: { dedupe: ["mediabunny"] },
   server: { port: 5173, proxy: { "/api": { target: process.env.API_URL ?? "http://localhost:8100", changeOrigin: false } } },
   worker: { format: "es" },
   build: { sourcemap: false, chunkSizeWarningLimit: 900 },

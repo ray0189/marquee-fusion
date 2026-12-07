@@ -25,9 +25,6 @@
       ],
       "@mediabunny/*": [
         "./node_modules/@mediabunny/*"
-      ],
-      "jassub": [
-        "./node_modules/jassub"
       ]
     }
   },

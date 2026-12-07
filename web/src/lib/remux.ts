@@ -1,12 +1,4 @@
-/**
- * Browser-side remux: read the original file straight from the CDN (HTTP range requests), copy the video
- * packets untouched into fragmented MP4 and feed them to the <video> through Media Source Extensions.
- * Audio is copied when the browser can play it, otherwise converted to AAC locally (AC-3/E-AC-3 included).
- * No server is involved and nothing is re-encoded, so a 4K HEVC .mkv starts in a second or two.
- *
- * Seeking outside the buffered range restarts the conversion at that time; switching audio does the same
- * at the current time, which is why it is instant and needs no new TorBox stream.
- */
+/** Fusion keeps original encoded video and a single browser A/V clock. */
 import type { Conversion, Input, InputAudioTrack } from "mediabunny";
 import { isManagedMse, msConstructor } from "./device";
 import { createFusionSource } from "./fusion/source";
@@ -20,11 +12,7 @@ import type { FusionAudio, TrackInfo } from "./fusion/types";
 export type { TrackInfo };
 export type RemuxAudio = FusionAudio;
 
-const COPY_OK = new Set(["aac", "mp3", "opus", "flac"]);
-// How far ahead to keep converted: as much as fits in a memory budget at this file's real bitrate, between
-// 1 and 10 minutes (about 5 minutes of a typical 1080p WEB file, about 1 minute of a 4K remux). Browsers cap
-// what a page may hold for MSE playback (~150 MB of video in Chrome), and phones less, so it's bytes that
-// matter, not seconds.
+// Aggregate compressed-media budget; short startup buffering grows from measured bitrate.
 const BUFFER_MIN = 4;
 const BUFFER_MAX = 120;
 // Desktop 120 MB: Chrome caps buffered video at ~150 MB, and aiming at 140 MB hit that cap on 4K files
@@ -50,7 +38,7 @@ export function warmRemux() {
   // here made every play on Chrome/Firefox download it while competing with the first video bytes.
 }
 
-const OUT_CPS = { aac: "mp4a.40.2", flac: "flac" } as const;
+const OUT_CPS = { flac: "flac" } as const;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class FusionSession {
@@ -97,11 +85,13 @@ export class FusionSession {
   static async open(src: string, startAt: number, preferredLang: string, signal?: AbortSignal): Promise<FusionSession> {
     if (!remuxSupported()) throw new RemuxUnsupported("No Media Source support");
     const s = new FusionSession(src, startAt);
-    const abort = () => s.destroy();
+    let rejectAbort: (reason: unknown) => void = () => undefined;
+    const aborted = new Promise<never>((_, reject) => { rejectAbort = reject; });
+    const abort = () => { s.destroy(); rejectAbort(signal?.reason ?? new Error("Media probe aborted")); };
     signal?.addEventListener("abort", abort, { once: true });
     try {
       signal?.throwIfAborted();
-      await s.probe(preferredLang);
+      await Promise.race([s.probe(preferredLang), aborted]);
       signal?.throwIfAborted();
     } catch (e) {
       s.destroy();
@@ -114,6 +104,7 @@ export class FusionSession {
 
   private async probe(preferredLang: string) {
     const mb = (this.mb = await import("mediabunny"));
+    if (this.dead) throw new Error("Session disposed during probe");
     this.input = new mb.Input({
       source: createFusionSource(mb, this.src),
       formats: mb.ALL_FORMATS,
@@ -130,17 +121,18 @@ export class FusionSession {
     this.tracks = await this.input.getAudioTracks();
     // Inspect every track at once: one round of metadata reads instead of one per track.
     const meta = await Promise.all(this.tracks.map(async (t) => ({ codec: (await t.getCodec()) ?? "", cps: (await t.getCodecParameterString()) ?? "" })));
-    const copyable = meta.map((m) => COPY_OK.has(m.codec) && !!m.cps && msTypeOk(`audio/mp4; codecs="${m.cps}"`));
-    // On-device decoders, each fetched only when a film actually has that audio (~1-4 MB of WebAssembly each):
-    // Dolby Digital (AC-3/E-AC-3), DTS (incl. DTS-HD core) and Dolby TrueHD. The video is still copied untouched;
-    // only the audio is converted, which is light work even on a phone, instead of TorBox's full transcode.
+    const copyable = meta.map((m) => !!m.cps && msTypeOk(`audio/mp4; codecs="${m.cps}"`));
+    // Only load the decoder needed for a quality-preserving conversion of this file.
     const need = (c: string) => meta.some((m, i) => !copyable[i] && m.codec === c);
     await Promise.all([
-      need("ac3") || need("eac3") ? import("@mediabunny/ac3").then((m) => m.registerAc3Decoder()) : null,
-      need("dts") ? import("@mediabunny/dts").then((m) => m.registerDtsDecoder()) : null,
-      need("truehd") ? import("@mediabunny/truehd").then((m) => m.registerTrueHdDecoder()) : null,
+      need("ac3") ? import("@mediabunny/ac3").then((m) => m.registerAc3Decoder()) : null,
     ]);
-    const decodable = await Promise.all(this.tracks.map((t, i) => (copyable[i] ? Promise.resolve(true) : t.canDecode().catch(() => false))));
+    // DTS may decode only its lossy core; TrueHD/E-AC-3 can carry object metadata that PCM cannot retain.
+    // Without positive fidelity evidence, preserve those bitstreams or report unsupported playback.
+    const pcmSafe = new Set(["aac", "mp3", "opus", "vorbis", "ac3"]);
+    const decodable = await Promise.all(this.tracks.map((t, i) => copyable[i]
+      ? Promise.resolve(true)
+      : pcmSafe.has(meta[i].codec) ? t.canDecode().catch(() => false) : Promise.resolve(false)));
     const encoder = decodable.some((d, i) => d && !copyable[i]) ? await this.pickEncoder() : null;
     for (const [i, t] of this.tracks.entries()) {
       const { codec } = meta[i];
@@ -159,7 +151,7 @@ export class FusionSession {
     // the copied video arrives (DTS, TrueHD): one combined stream made the video wait for it (90 s chunks).
   }
 
-  /** AAC when the browser has an encoder, else FLAC through a small WASM encoder (works everywhere). */
+  /** Lossless PCM packaging when MSE supports FLAC; never substitute a lossy encoder. */
   private encoder: RemuxAudio["out"] | undefined;
   private async pickEncoder(): Promise<RemuxAudio["out"]> {
     if (this.encoder !== undefined) return this.encoder;
@@ -503,11 +495,7 @@ export class FusionSession {
     l.appended += data.byteLength;
     await this.idle(l);
     try {
-      await new Promise<void>((res, rej) => {
-        sb.addEventListener("updateend", () => res(), { once: true });
-        sb.addEventListener("error", () => rej(new Error("SourceBuffer error")), { once: true });
-        sb.appendBuffer(data as BufferSource as ArrayBuffer);
-      });
+      await this.update(sb, () => sb.appendBuffer(data as BufferSource as ArrayBuffer));
     } catch (e) {
       if (retry && (e as DOMException)?.name === "QuotaExceededError") {
         // The browser's memory cap: aim lower from now on, free what's behind, and wait for playback to make
@@ -543,13 +531,22 @@ export class FusionSession {
     const sb = l.sb;
     if (!sb || this.mse.readyState !== "open") return;
     await this.idle(l);
-    await new Promise<void>((res) => {
-      sb.addEventListener("updateend", () => res(), { once: true });
-      try {
-        sb.remove(from, to);
-      } catch {
-        res();
-      }
+    await this.update(sb, () => sb.remove(from, to));
+  }
+
+  private update(sb: SourceBuffer, action: () => void): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const cleanup = () => {
+        sb.removeEventListener("updateend", done);
+        sb.removeEventListener("error", failed);
+        sb.removeEventListener("abort", failed);
+      };
+      const done = () => { cleanup(); resolve(); };
+      const failed = () => { cleanup(); reject(new Error("SourceBuffer update failed")); };
+      sb.addEventListener("updateend", done);
+      sb.addEventListener("error", failed);
+      sb.addEventListener("abort", failed);
+      try { action(); } catch (error) { cleanup(); reject(error); }
     });
   }
 

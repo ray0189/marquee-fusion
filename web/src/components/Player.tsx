@@ -101,11 +101,14 @@ export function Player(p: Props) {
   const playing = useRef(false); // has this source produced a frame yet?
   const tried = useRef<Set<Stage>>(new Set());
   const directRes = useRef<PlayResult | null>(null);
+  const planAbort = useRef<AbortController | null>(null);
+  const selection = useRef(0);
+  const recoveryRun = useRef<number | null>(null);
   const startedFor = useRef<string | null>(null);
 
   const playReq = useCallback(
-    (mode: "direct" | "hls", audioIndex?: number | null) =>
-      post<PlayResult>("/api/play", { media_type: p.type, tmdb_id: p.id, hash: p.hash, season: p.season, episode: p.episode, mode, audio_index: audioIndex ?? undefined }),
+    (mode: "direct") =>
+      post<PlayResult>("/api/play", { media_type: p.type, tmdb_id: p.id, hash: p.hash, season: p.season, episode: p.episode, mode }),
     [p.type, p.id, p.hash, p.season, p.episode],
   );
 
@@ -153,6 +156,10 @@ export function Player(p: Props) {
     if (startedFor.current === key) return;
     if (startedFor.current !== null) resumeAt.current = placeNow(); // switching source mid-film
     startedFor.current = key;
+    const run = ++selection.current;
+    planAbort.current?.abort();
+    const controller = new AbortController();
+    planAbort.current = controller;
     t0.current = Date.now();
     setStartMs(null);
 
@@ -183,7 +190,7 @@ export function Player(p: Props) {
           directRes.current = direct;
           if (cancelled) return;
           setStatus("Opening the film…");
-          const plan = await planFile(direct, resumeAt.current, prefLang());
+          const plan = await planFile(direct, resumeAt.current, prefLang(), { signal: controller.signal });
           if (cancelled) {
             plan.session?.destroy();
             return;
@@ -199,6 +206,8 @@ export function Player(p: Props) {
     })();
     return () => {
       cancelled = true;
+      controller.abort();
+      if (selection.current === run) selection.current++;
       // Cancelled before it finished (the source list updated mid-start, or React re-ran the effect): let the next
       // run start again instead of returning early on "already started", which left "Preparing the stream…" up.
       if (!settled && startedFor.current === key) startedFor.current = null;
@@ -215,10 +224,16 @@ export function Player(p: Props) {
     return () => clearInterval(t);
   }, [ready, error]);
 
-  // Something didn't work: step down one rung (direct -> browser remux -> TorBox transcode), keeping the position.
+  // Retry the same file through Fusion; unsupported playback requires a viewer decision.
   const fallback = useCallback(
     async (from: Stage, reason = "") => {
-      console.warn("[marquee] falling back from", from, reason);
+      const run = selection.current;
+      if (recoveryRun.current === run) return;
+      recoveryRun.current = run;
+      planAbort.current?.abort();
+      const controller = new AbortController();
+      planAbort.current = controller;
+      console.warn("[marquee] retrying the same file from", from, reason);
       tried.current.add(from);
       resumeAt.current = Math.max(placeNow(), resumeAt.current > 5 && lastPos.current < 1 ? resumeAt.current : 0);
       resumed.current = false;
@@ -233,18 +248,22 @@ export function Player(p: Props) {
         if (from === "direct" && d && !tried.current.has("remux") && remuxSupported()) {
           tried.current.add("remux");
           setStatus(reason === "reading every audio track" ? "Reading the file's audio tracks…" : "Direct playback didn't work. Repackaging in your browser…");
-          const plan = await planFile(d, resumeAt.current, prefLang(), { preferProxy: true, forceRemux: true });
+          const plan = await planFile(d, resumeAt.current, prefLang(), { preferProxy: true, forceRemux: true, signal: controller.signal });
+          if (run !== selection.current) { plan.session?.destroy(); return; }
           if (plan.stage === "remux") {
-            const res = await realise(d, plan, () => false);
+            const res = await realise(d, plan, () => run !== selection.current);
             if (res) return void setReady(res);
           }
           plan.session?.destroy();
         }
+        if (run !== selection.current) return;
         const message = `Playback stopped${reason ? `: ${reason}` : "."} Original file and quality preserved. Choose another source or device manually.`;
         setError(message);
         p.onFail(message);
       } catch (e) {
-        fail(e);
+        if (run === selection.current) fail(e);
+      } finally {
+        if (recoveryRun.current === run) recoveryRun.current = null;
       }
     },
     [playReq, realise, audio, fail, p],

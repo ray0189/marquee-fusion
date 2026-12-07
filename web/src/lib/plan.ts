@@ -9,7 +9,7 @@ import type { EngineSession } from "./fusion/types";
  *
  *   direct  the browser plays the CDN file as-is (container, video and the audio track are all native here)
  *   remux   the browser repackages it live (video copied, audio copied or converted, any language switchable)
- *   hls     TorBox transcodes it (last resort: Dolby Vision on non-Apple, video the device cannot decode, unreadable files)
+ *   unsupported  preserve the selection and ask the viewer to choose a compatible device/source
  */
 
 export type Stage = "direct" | "remux" | "unsupported";
@@ -24,9 +24,12 @@ export interface Plan {
 const shortContainer = (mime: string) => (mime.includes("matroska") ? "mkv" : mime.includes("webm") ? "webm" : mime.includes("quicktime") ? "mov" : mime.includes("mp4") ? "mp4" : mime.includes("mp2t") ? "ts" : "");
 const upper = (c: string) => ({ eac3: "E-AC-3", ac3: "AC-3", dtshd: "DTS-HD", truehd: "TrueHD" }[c] ?? c.toUpperCase());
 
-async function openSession(sources: string[], startAt: number, lang: string): Promise<EngineSession | null> {
+async function openSession(sources: string[], startAt: number, lang: string, signal?: AbortSignal): Promise<EngineSession | null> {
   for (const src of sources) {
+    signal?.throwIfAborted();
     const controller = new AbortController();
+    const abort = () => controller.abort(signal?.reason);
+    signal?.addEventListener("abort", abort, { once: true });
     const timeout = setTimeout(() => controller.abort(new Error("Media probe timed out")), 14000);
     try {
       return await FusionSession.open(src, startAt, lang, controller.signal);
@@ -35,12 +38,14 @@ async function openSession(sources: string[], startAt: number, lang: string): Pr
       // Retry only the alternate route to this same file, after disposal of the failed session.
     } finally {
       clearTimeout(timeout);
+      signal?.removeEventListener("abort", abort);
     }
   }
   return null;
 }
 
 export interface PlanOpts {
+  signal?: AbortSignal;
   /** Try the same-origin proxy before the CDN (used after the CDN failed). */
   preferProxy?: boolean;
   /** Skip "play as-is": it already failed at runtime. */
@@ -57,8 +62,7 @@ function obviouslyDirect(h: PlayResult["hints"], dv: ReturnType<typeof device>):
 
 export async function planFile(res: PlayResult, startAt: number, lang: string, opts: PlanOpts = {}): Promise<Plan> {
   const { preferProxy = false } = opts;
-  // Our engine (the remux) is the main path wherever the browser has MediaSource: measured against direct play
-  // it starts sooner (3.2 s vs 4.7 s) and keeps minutes buffered instead of seconds. Direct play is the fallback.
+  // Prefer the native decoder through MSE on browsers that support this remux path.
   const dv = device();
   // Not on Safari: it plays MP4/HEVC natively and buffers well, and forcing it through MediaSource broke playback.
   const forceRemux = opts.forceRemux || (remuxSupported() && dv.browser !== "safari");
@@ -81,7 +85,7 @@ export async function planFile(res: PlayResult, startAt: number, lang: string, o
 
   let session: EngineSession | null = null;
   try {
-    session = await openSession(sources, startAt, lang);
+    session = await openSession(sources, startAt, lang, opts.signal);
   } catch (e) {
     return { stage: "unsupported", note: `${(e as Error).message}, original quality was preserved; choose a compatible device` };
   }

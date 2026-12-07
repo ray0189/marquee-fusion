@@ -67,6 +67,8 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
       - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm test
 
   # Build and start the whole stack exactly as a new user would, with no .env, and check every service.
   compose-smoke:
