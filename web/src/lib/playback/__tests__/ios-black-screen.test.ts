@@ -1,6 +1,4 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createServer, type Server } from "node:http";
-import { readFileSync } from "node:fs";
 import { videoMissing } from "../../fusion/video-presence";
 import { nativeVideoConfirmed } from "../../fusion/native-start";
 import { classify } from "../classify";
@@ -21,9 +19,16 @@ describe("iOS black screen: native picture check", () => {
 });
 
 describe("iOS black screen: real sample-entry codec", () => {
+  // Node modules via a computed specifier: the app tsconfig has no Node types (browser build).
+  type Req = { headers: { range?: string } };
+  type Res = { writeHead(status: number, headers: Record<string, string | number>): void; end(body: Uint8Array): void };
+  type Server = { listen(port: number, host: string, cb: () => void): void; address(): { port: number }; close(): void };
   let server: Server; let url = "";
-  const bytes = readFileSync(new URL("../../../../tests/fixtures/720p.mp4", import.meta.url));
   beforeAll(async () => {
+    const node = (name: string) => import(/* @vite-ignore */ `node:${name}`);
+    const { createServer } = await node("http") as { createServer(h: (req: Req, res: Res) => void): Server };
+    const { readFileSync } = await node("fs") as { readFileSync(u: URL): Uint8Array };
+    const bytes = readFileSync(new URL("../../../../tests/fixtures/720p.mp4", import.meta.url));
     server = createServer((req, res) => {
       const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? "");
       const start = m ? +m[1] : 0, end = m && m[2] ? +m[2] : bytes.length - 1;
@@ -32,7 +37,7 @@ describe("iOS black screen: real sample-entry codec", () => {
       res.end(bytes.subarray(start, end + 1));
     });
     await new Promise<void>(r => server.listen(0, "127.0.0.1", r));
-    url = `http://127.0.0.1:${(server.address() as { port: number }).port}/movie.mp4`;
+    url = `http://127.0.0.1:${server.address().port}/movie.mp4`;
   });
   afterAll(() => server.close());
   it("asks Safari about the file's actual codec string, not the release name", async () => {
