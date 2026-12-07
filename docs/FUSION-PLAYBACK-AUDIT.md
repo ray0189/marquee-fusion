@@ -86,3 +86,36 @@ Same files (Top Gun 82 Mbps TrueHD MKV, Dune HEVC AAC 7.1 MKV, Spider-Man HEVC E
 same devices (Chrome desktop, iPhone Safari), same server (NAS). Per run: startup to first frame, 30 minutes
 of playback with a seek every 3 minutes, rebuffer count and time, sustained throughput, buffer ahead,
 JS heap, relay pool (`/api/health` → `upstream_pool`). Original Marquee measured the same way.
+
+## Phase 5 investigation: hardware video with TrueHD/DTS audio (finding 8)
+
+Question: can a TrueHD/DTS film keep its video on the native hardware path (Mediabunny remux, video copied
+bit for bit) with only the audio decoded, without a new engine or dependency?
+
+**Yes, with what is already bundled.** `movi-player/demuxer` exports Movi's FFmpeg WASM bindings
+(`WasmBindings`: `open`, `enableDecoder(stream, extradata)`, `sendPacket`, `receiveFrame`,
+`decodeAudioBatch`) and `SoftwareAudioDecoder` (PCM out, TrueHD/MLP, DTS, AC-3, E-AC-3).
+`@mediabunny/flac-encoder` is already a dependency.
+
+Design (one download, no duplicate reads):
+
+1. Mediabunny demuxes the file once, as the remux lane does today. Video packets are copied into fMP4.
+2. FFmpeg opens the same file **header only** (`open()`, a few range reads, as Movi does now) to get a
+   configured decoder for the audio stream. `readFrame()` is never called, so FFmpeg never reads the film.
+3. The audio packets Mediabunny already demuxed go to `sendPacket()` and come back as PCM.
+4. PCM → FLAC (lossless, source bit depth and channels) → the audio lane. The existing FLAC
+   sample-size fix applies. Chrome and Safari both take FLAC in fMP4.
+
+Quality: video untouched (same bits, HDR/DV base layer as now); audio lossless (decoded TrueHD/DTS core →
+FLAC carries every sample). DTS-HD MA decodes losslessly; Atmos metadata in TrueHD is not carried (no browser
+renders it either). Seeking: the audio decoder is flushed on seek (`flushDecoder`), as the AC-3 path does.
+
+Cost and risks to measure before adopting:
+- CPU: TrueHD 7.1 decode in WASM is roughly 3-8 % of one core on a laptop. Needs measuring on iPhone.
+- FLAC encode of 7.1 24-bit is the larger cost. Raw PCM in MSE isn't supported, so FLAC is the lossless option.
+- Memory: one extra FFmpeg instance (~20-40 MB WASM heap) instead of Movi's full player.
+- It needs one small adapter in `remux.ts` (an audio lane fed by the FFmpeg decoder instead of Mediabunny's).
+  It doesn't need a patch to the Movi package.
+
+Recommendation: build it as its own phase once the Phase 0-4 benchmarks are in. For Top Gun on Chrome and
+iPhone, it would replace full Movi decoding with hardware video, which is the largest remaining gap.
