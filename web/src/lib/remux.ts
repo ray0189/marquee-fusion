@@ -1,4 +1,5 @@
 /** Fusion keeps original encoded video and a single browser A/V clock. */
+import { aacCopyUnsafe, fixFlacSampleSize } from "./fusion/lane";
 import type { Conversion, Input, InputAudioTrack } from "mediabunny";
 import { isManagedMse, msConstructor } from "./device";
 import { createFusionSource } from "./fusion/source";
@@ -120,7 +121,7 @@ export class FusionSession {
     this.tracks = await this.input.getAudioTracks();
     // Inspect every track at once: one round of metadata reads instead of one per track.
     const meta = await Promise.all(this.tracks.map(async (t) => ({ codec: (await t.getCodec()) ?? "", cps: (await t.getCodecParameterString()) ?? "" })));
-    const copyable = meta.map((m) => !!m.cps && msTypeOk(`audio/mp4; codecs="${m.cps}"`));
+    const copyable = meta.map((m, i) => !!m.cps && msTypeOk(`audio/mp4; codecs="${m.cps}"`) && !aacCopyUnsafe(m.codec, this.tracks[i].numberOfChannels || 2));
     // Only load the decoder needed for a quality-preserving conversion of this file.
     const need = (c: string) => meta.some((m, i) => !copyable[i] && m.codec === c);
     await Promise.all([
@@ -489,6 +490,7 @@ export class FusionSession {
 
   private async append(l: Lane, data: Uint8Array, retry = true): Promise<void> {
     const sb = l.sb!;
+    if (l.kind !== "video") data = fixFlacSampleSize(data);
     l.appended += data.byteLength;
     await this.idle(l);
     try {

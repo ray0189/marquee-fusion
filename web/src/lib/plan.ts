@@ -30,7 +30,8 @@ export async function planFile(result: PlayResult, startAt: number, lang: string
     // Natively decodable Matroska (HEVC/H.264/AV1/VP9 with AAC/AC-3/E-AC-3/Opus/FLAC): Mediabunny
     // repackages it for the browser's hardware player first (no video re-encode, real HDR output).
     // If the real streams disagree with the release name it throws and Movi opens the same file.
-    if ((options.engine ?? preferences.engine) !== "legacy" && preferences.softwareDecode !== "always" &&
+    // forceRemux = a recovery restart: the native lane already had its chance, Movi opens the file.
+    if (!options.forceRemux && (options.engine ?? preferences.engine) !== "legacy" && preferences.softwareDecode !== "always" &&
         preferences.hardwareAcceleration !== "prefer-software") {
       const { FusionSession, remuxSupported } = await import("./remux");
       if (preferNativeRemux(result, remuxSupported())) {

@@ -28,6 +28,7 @@ import { warmMoviEngine } from "../lib/fusion/engine-loader";
 import { FusionProviderLoader } from "../lib/fusion/provider";
 import { PlayerControls, type AudioOption } from "./PlayerControls";
 import { videoMissing } from "../lib/fusion/video-presence";
+import { getPreferences } from "../lib/fusion/preferences";
 import type { AudioTrack, MediaType, PlayResult, Release, SubtitleTrack } from "../types";
 
 interface Props {
@@ -117,6 +118,8 @@ export function Player(p: Props) {
   const [restartGen, setRestartGen] = useState(0);
   const restartReq = useRef<Restart | null>(null);
   const triedLegacy = useRef(false);
+  // The automatic native lane (Mediabunny remux) failed: Movi gets the same file once.
+  const triedMoviAfterNative = useRef(false);
   const recovering = useRef(false);
   const fixes = useRef<string[]>([]);
   const alive = useRef(true);
@@ -231,6 +234,7 @@ export function Player(p: Props) {
     if (newSource) {
       p.ladder.onSourceChange();
       triedLegacy.current = false;
+      triedMoviAfterNative.current = false;
       lastDur.current = null;
     }
     startedHash.current = p.hash;
@@ -395,6 +399,8 @@ export function Player(p: Props) {
   // Every automatic reaction to a problem goes through here: classify it, ask the ladder for the next step
   // (bounded, see lib/playback/recovery.ts), run it. Seeking, pausing and short blips never get this far.
   const startErr = useRef<unknown>(null);
+  /** The session is the automatic native lane (Mediabunny remux), not an engine the viewer chose. */
+  const autoNativeLane = () => remux.current?.engine === "legacy" && getPreferences().engine !== "legacy";
   const restartWith = (r: Restart) => {
     restartReq.current = r;
     setReady(null);
@@ -435,7 +441,7 @@ export function Player(p: Props) {
 
     const mode = readyRef.current?.mode ?? null;
     const ctx: LadderCtx = {
-      engineAvailable: (mode === "direct" && remuxSupported() && !tried.current.has("remux")) || (mode === "remux" && remux.current?.engine === "fusion" && !triedLegacy.current),
+      engineAvailable: (mode === "direct" && remuxSupported() && !tried.current.has("remux")) || (mode === "remux" && remux.current?.engine === "fusion" && !triedLegacy.current) || (mode === "remux" && autoNativeLane() && !triedMoviAfterNative.current),
       transcodeAvailable: false,
       refreshAvailable: mode !== null || !startErr.current,
       autoSwitch: false,
@@ -469,7 +475,11 @@ export function Player(p: Props) {
             restartWith({ stage: mode, fresh: step === "refresh" });
             break;
           case "engine":
-            if (mode === "remux") {
+            if (mode === "remux" && autoNativeLane() && !triedMoviAfterNative.current) {
+              // Same file, same quality: Movi decodes it instead of the browser's own player.
+              triedMoviAfterNative.current = true;
+              restartWith({ stage: "remux", fresh: false, engine: "fusion" });
+            } else if (mode === "remux") {
               triedLegacy.current = true;
               restartWith({ stage: "remux", fresh: false, engine: "legacy" });
             } else await fallbackRef.current("direct", v.detail);
