@@ -4,6 +4,9 @@ import { BrowserRouter } from "react-router-dom";
 
 import App from "./App";
 import "./index.css";
+import { getPrefs } from "./lib/playback/prefs";
+
+getPrefs(); // load the one saved preference store before anything reads the engine view
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

@@ -5,11 +5,9 @@
  * (overrides), so when the owner changes a server default, every device that never touched that setting follows.
  * Every read and write is guarded: private modes and full storage fall back to defaults silently.
  *
- * Rewire after the Fusion SDK merge: `applyEngine` should call the SDK's typed preference API instead of writing
- * the `mq_mme` flag key (see docs/progress/player-ui.md).
+ * This is the ONLY saved preference store: the engine's view (@marquee/fusion/preferences) is fed from here.
  */
 import { useSyncExternalStore } from "react";
-import { setFusion } from "@marquee/fusion/flags";
 import { setPreferences as setEnginePrefs, type FusionPreferences } from "@marquee/fusion/preferences";
 import { SERVER_DEFAULTS, type DevicePrefs, type EngineChoice, type PlaybackDefaults } from "./contracts";
 
@@ -179,6 +177,7 @@ function ensure(): DevicePrefs {
 /** The player's advanced settings, in the Fusion SDK's own preference model (which the engine reads). */
 export function toEnginePrefs(p: DevicePrefs): Partial<FusionPreferences> {
   return {
+    engine: p.engine,
     buffering: p.buffering === "conservative" ? "data-saver" : p.buffering === "aggressive" ? "long" : "auto",
     bufferSeconds: p.bufferSeconds > 0 ? p.bufferSeconds : null,
     hardwareAcceleration: p.hardwareAcceleration === "prefer" ? "prefer-hardware" : p.hardwareAcceleration === "avoid" ? "prefer-software" : "auto",
@@ -204,7 +203,6 @@ export function setPrefs(patch: Partial<DevicePrefs>): void {
   overrides = { ...overrides, ...patch };
   current = resolvePrefs(defaults, overrides);
   if (!readOnly) writeOverrides(overrides);
-  if (patch.engine) applyEngine(patch.engine);
   syncEngine(current);
   emit();
 }
@@ -214,7 +212,7 @@ export function resetPrefs(): void {
   overrides = {};
   current = resolvePrefs(defaults, overrides);
   safeSet(ls(), PREFS_KEY, null);
-  applyEngine(current.engine);
+  syncEngine(current);
   emit();
 }
 
@@ -222,6 +220,7 @@ export function setServerDefaults(d: PlaybackDefaults): void {
   defaults = d;
   ensure();
   current = resolvePrefs(defaults, overrides ?? {});
+  syncEngine(current);
   emit();
 }
 
@@ -236,21 +235,13 @@ export function usePrefs(): DevicePrefs {
   );
 }
 
-/**
- * Map the engine choice onto today's Fusion flag (`mq_mme` in localStorage, read by @marquee/fusion/flags).
- * "auto" removes the device override so the build/profile default applies on the next page load.
- * REWIRE: replace with the SDK's typed preference setter once it exists.
- */
+/** The engine choice reaches the engine through syncEngine(); kept for callers that set it directly. */
 export function applyEngine(choice: EngineChoice): void {
   try {
     setEnginePrefs({ engine: choice });
   } catch {
-    /* storage unavailable */
+    /* engine view unavailable */
   }
-  if (choice === "fusion") setFusion(true);
-  else if (choice === "legacy") setFusion(false);
-  else if (defaults.default_engine !== "auto") setFusion(defaults.default_engine === "fusion");
-  else safeSet(ls(), LEGACY_Fusion, null);
 }
 
 /** Last settings section opened (convenience only). */
