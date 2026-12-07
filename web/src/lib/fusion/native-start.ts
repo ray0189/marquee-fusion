@@ -55,26 +55,16 @@ export async function nativeDecodeVerdict(info: NativeVideoInfo, mc: MediaCapabi
 
 /** Read the real video stream description from the file header. Null on CORS/timeout/abort. */
 export async function probeNativeVideo(url: string, fileSize: number, signal?: AbortSignal, timeoutMs = 4000): Promise<NativeVideoInfo | null> {
-  const mb = await import("mediabunny");
-  const input = new mb.Input({ source: new mb.UrlSource(url, { maxCacheSize: 1 << 20 }), formats: [mb.MP4, mb.QTFF] });
+  // Inspection runs in a Comlink worker (falls back to this thread); bounded by the same timeout.
+  const { inspect } = await import("./inspect-client");
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const probe = (async (): Promise<NativeVideoInfo | null> => {
-      const track = await input.getPrimaryVideoTrack();
-      const codec = await track?.getCodecParameterString();
-      if (!track || !codec) return null;
-      const [color, duration] = await Promise.all([track.getColorSpace().catch(() => ({} as VideoColorSpaceInit)),
-        input.getDurationFromMetadata().catch(() => null)]);
-      return { codec, width: track.displayWidth, height: track.displayHeight, framerate: 24,
-        // Average bitrate from the selected file's size: no packet scan, no extra reads.
-        bitrate: duration && fileSize ? fileSize * 8 / duration : 0, primaries: color.primaries ?? null, transfer: color.transfer ?? null };
-    })();
     const stop = new Promise<null>(resolve => {
       timer = setTimeout(() => resolve(null), timeoutMs);
       signal?.addEventListener("abort", () => resolve(null), { once: true });
     });
-    return await Promise.race([probe.catch(() => null), stop]);
-  } finally { clearTimeout(timer); input.dispose(); }
+    return await Promise.race([inspect(url, fileSize).catch(() => null), stop]);
+  } finally { clearTimeout(timer); }
 }
 
 /** Probe + verdict. Null = unknown (header unreadable): keep the hint decision; the player's
@@ -93,19 +83,6 @@ export async function nativeVideoDecision(url: string, fileSize: number, canPlay
  */
 export async function nativeVideoConfirmed(url: string, canPlay: (mime: string) => string,
   signal?: AbortSignal, timeoutMs = 4000): Promise<boolean | null> {
-  const mb = await import("mediabunny");
-  const input = new mb.Input({ source: new mb.UrlSource(url, { maxCacheSize: 1 << 20 }), formats: [mb.MP4, mb.QTFF] });
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const probe = (async () => {
-      const track = await input.getPrimaryVideoTrack();
-      const codec = await track?.getCodecParameterString();
-      return codec ? !!canPlay(`video/mp4; codecs="${codec}"`) : null;
-    })();
-    const stop = new Promise<null>(resolve => {
-      timer = setTimeout(() => resolve(null), timeoutMs);
-      signal?.addEventListener("abort", () => resolve(null), { once: true });
-    });
-    return await Promise.race([probe.catch(() => null), stop]);
-  } finally { clearTimeout(timer); input.dispose(); }
+  const info = await probeNativeVideo(url, 0, signal, timeoutMs);
+  return info ? !!canPlay(`video/mp4; codecs="${info.codec}"`) : null;
 }

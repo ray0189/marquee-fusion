@@ -17,6 +17,7 @@
     "@mediabunny/ac3": "^1.65.2",
     "@mediabunny/flac-encoder": "^1.65.2",
     "@vidstack/react": "^1.12.0",
+    "comlink": "^4.4.2",
     "hls.js": "^1.5.0",
     "jassub": "2.5.38",
     "lucide-react": "^0.460.0",
