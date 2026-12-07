@@ -7,7 +7,7 @@ import { readCacheMB } from "./buffer-policy";
 import { audioScore } from "./audio";
 import { FUSION_VERSION } from "./flags";
 import { installDolbyVisionFilter } from "./dovi";
-import { parallelBudgetMB, withParallelReadAhead } from "./parallel-source";
+import { rangeTransport } from "./parallel-source";
 
 const sessions = new Map<string, MoviSession>();
 export const findMoviSession = (url: string) => sessions.get(url);
@@ -62,7 +62,7 @@ export class MoviSession implements EngineSession {
       const preferences = getPreferences();
       const budget = readCacheMB(preferences.buffering, navigator);
       // Several connections at once: one connection through the media relay can't carry a 4K remux.
-      const source = session.source = withParallelReadAhead(new engine.HttpSource(src, {}, budget), src, { maxBytes: parallelBudgetMB(navigator) << 20 });
+      const source = session.source = rangeTransport((mb) => new engine.HttpSource(src, {}, mb), src, budget);
       session.player = new engine.MoviPlayer({ sourceAdapter: source, canvas: session.canvas, renderer: "canvas",
         decoder: preferences.softwareDecode === "always" || preferences.hardwareAcceleration === "prefer-software" ? "software" : "auto",
         cache: { type: "lru", maxSizeMB: budget }, enablePreviews: false });

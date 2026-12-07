@@ -251,3 +251,13 @@ export function withParallelReadAhead<T extends RangeSource>(inner: T, url: stri
     },
   }) as T & { parallel: ParallelReadAhead };
 }
+
+/** The one range transport for both on-device lanes: the engine's own HttpSource (probes, seeks, cover for a
+ * failed range) behind the parallel read-ahead, sharing ONE memory budget. The HttpSource keeps a small window;
+ * the read-ahead gets the rest, so the two never hold the same stretch of film twice at full size. */
+export function rangeTransport<T extends RangeSource>(make: (innerMB: number) => T, url: string, innerMB: number,
+  device: { userAgent: string; maxTouchPoints: number } = navigator): T & { parallel: ParallelReadAhead } {
+  const total = parallelBudgetMB(device);
+  const inner = Math.min(innerMB, Math.floor(total / 4));
+  return withParallelReadAhead(make(inner), url, { maxBytes: (total - inner) << 20 });
+}

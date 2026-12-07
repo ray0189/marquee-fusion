@@ -192,3 +192,17 @@ describe("parallel read-ahead throughput", () => {
     expect(pr.throughputBps).toBeGreaterThan(0);
   });
 });
+
+describe("one range transport budget", () => {
+  it("splits one memory budget between the engine window and the read-ahead", async () => {
+    const { rangeTransport } = await import("../../fusion/parallel-source");
+    let innerMB = -1;
+    const desktop = { userAgent: "Mozilla/5.0 (Windows NT 10.0)", maxTouchPoints: 0 };
+    const t = rangeTransport((mb) => { innerMB = mb; return { read: async () => new ArrayBuffer(0), getSize: async () => 1, close() {} }; }, "/m", 64, desktop);
+    expect(innerMB).toBe(40); // 160 / 4
+    expect(t.parallel.maxBytes).toBe(120 << 20); // the rest, never more than the one budget
+    const phone = { userAgent: "iPhone", maxTouchPoints: 5 };
+    const p = rangeTransport((mb) => { innerMB = mb; return { read: async () => new ArrayBuffer(0), getSize: async () => 1, close() {} }; }, "/m", 24, phone);
+    expect(innerMB + (p.parallel.maxBytes >> 20)).toBe(48);
+  });
+});
