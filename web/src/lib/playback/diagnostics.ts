@@ -22,7 +22,7 @@ export interface DiagInput {
   provider: string;
   startMs: number | null;
   recoveries: string[];
-  snapshot?: { rebuffers: number; rebufferMs: number; heapMB: number | null } | null;
+  snapshot?: { rebuffers: number | null; rebufferMs: number | null; heapMB: number | null } | null;
 }
 
 const NA = "not available";
@@ -59,6 +59,7 @@ export async function memoryUsage(): Promise<string> {
 export function collect(i: DiagInput): DiagRow[] {
   const v = i.video;
   const st = i.session?.stats?.() ?? null;
+  const live = i.session?.metrics?.();
   const rows: DiagRow[] = [];
   const add = (label: string, value: string | null | undefined) => rows.push({ label, value: value || NA });
 
@@ -69,13 +70,14 @@ export function collect(i: DiagInput): DiagRow[] {
   // What reaches the speakers: the engine's downmixer reports its input layout once it runs (output is stereo).
   const mix = (st as { audioMix?: { layout: string; channels: number } | null } | null)?.audioMix ?? null;
   const acodec = acur
-    ? `${acur.codec}${acur.channels ? ` ${acur.channels} ch` : ""}${acur.copy ? "" : ` → ${acur.out ?? "aac"}${mix ? ` stereo (downmixed from ${mix.layout}, dialogue kept)` : ""}`}`
+    ? `${acur.codec}${acur.channels ? ` ${acur.channels} ch` : ""}${acur.copy ? "" : ` → ${acur.out ?? (live ? "PCM / Web Audio" : "unknown")}${mix ? ` stereo (downmixed from ${mix.layout})` : ""}`}`
     : (i.hints?.audio ?? []).join(", ");
   add("Codecs", [vcodec && `video ${vcodec}`, acodec && `audio ${acodec}`, i.hints?.container && `in ${i.hints.container}`].filter(Boolean).join(" · "));
   if (v && v.videoWidth) add("Picture", `${v.videoWidth}×${v.videoHeight}${i.hints?.hdr.length ? ` · ${i.hints.hdr.join("/")}` : ""}`);
   const dvDesc = (st as { dolbyVision?: string } | null)?.dolbyVision;
   if (dvDesc) add("Dolby Vision", dvDesc);
-  const dur = v && isFinite(v.duration) ? v.duration : 0;
+  if (live && st) add("Picture", `${st.video.width}×${st.video.height}${st.video.hdr ? " · HDR metadata" : ""}`);
+  const dur = i.session?.duration ?? (v && isFinite(v.duration) ? v.duration : 0);
   add("Bitrate", i.file && i.file.size > 0 && dur > 60 ? `${((i.file.size * 8) / dur / 1e6).toFixed(1)} Mbps average` : null);
   // One source of truth for network and buffer figures, the same one the engine's own diagnostics use.
   let ps: ReturnType<typeof getPlaybackStats> | null = null;
@@ -102,12 +104,13 @@ export function collect(i: DiagInput): DiagRow[] {
       "Extra buffer",
       [reserve > 1 && `${reserve.toFixed(0)} MB in memory`, disk && `${disk.aheadMB.toFixed(0)} MB ahead on disk (${disk.storedMB.toFixed(0)} of ${disk.capacityMB.toFixed(0)} MB used${disk.active ? ", filling" : ""})`].filter(Boolean).join(" · "),
     );
-  const f = frameCounts(v);
+  const f = live ? null : frameCounts(v);
+  if (live) add("Frames presented (since seek)", live.frames === null ? null : String(live.frames));
   add("Dropped frames", f ? `${f.dropped} of ${f.total}${f.total ? ` (${((f.dropped / f.total) * 100).toFixed(1)}%)` : ""}` : null);
   const dec = st?.transcode ? `${st.transcode.decoder} decode (${st.transcode.from})` : st?.decode ? `hardware: ${st.decode.hardware}${st.decode.smooth ? ", smooth" : ""}` : i.mode === "remux" || i.mode === "direct" || i.mode === "hls" ? "browser built-in" : null;
-  add("Decoder", dec);
+  add("Decoder", live?.decoder ?? dec);
   if (i.startMs != null) add("Start-up", `${(i.startMs / 1000).toFixed(1)} s`);
-  if (i.snapshot) add("Rebuffers", `${i.snapshot.rebuffers} (${(i.snapshot.rebufferMs / 1000).toFixed(1)} s)`);
+  if (i.snapshot && i.snapshot.rebuffers !== null && i.snapshot.rebufferMs !== null) add("Rebuffers", `${i.snapshot.rebuffers} (${(i.snapshot.rebufferMs / 1000).toFixed(1)} s)`);
   if (st) add("Engine recoveries", `${st.recoveries}${st.lastRecovery ? ` · last: ${st.lastRecovery}` : ""}`);
   if (i.recoveries.length) add("Automatic fixes", i.recoveries.slice(-4).join(" → "));
   return rows;

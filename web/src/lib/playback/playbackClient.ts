@@ -240,7 +240,7 @@ export interface PlayArgs {
 }
 
 /** A fresh link for the same source (signed URLs expire). */
-export async function refreshPlay(a: PlayArgs): Promise<PlayResult> {
-  const r = await call("refresh", () => post<PlayResult>("/api/playback/refresh", a));
-  return r && typeof r.url === "string" ? r : post<PlayResult>("/api/play", a);
+export async function refreshPlay(a: PlayArgs, signal?: AbortSignal): Promise<PlayResult> {
+  const r = await call("refresh", () => post<PlayResult>("/api/playback/refresh", a, signal));
+  return r && typeof r.url === "string" ? r : post<PlayResult>("/api/play", a, signal);
 }

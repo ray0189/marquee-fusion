@@ -18,3 +18,5 @@ web/bench-media/
 web/test-results/
 web/playwright-report/
 .build/
+
+/test-results/

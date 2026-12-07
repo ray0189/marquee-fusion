@@ -1,44 +1,139 @@
 import type { Packet, SubtitleRenderer, SubtitleTrack } from "movi-player/player";
 
-/** Styled ASS uses libass, driven only by Movi's media time. Bitmap subtitles stay in Movi. */
+type Libass = import("jassub").default;
+const decoder = new TextDecoder();
+
+/** libass follows Movi's clock. Its host must stay outside Movi's native cue overlay. */
 export class AssRenderer implements SubtitleRenderer {
-  private canvas = document.createElement("canvas");
-  private renderer: import("jassub").default | null = null;
-  private ready: Promise<void> = Promise.resolve();
+  private readonly host = document.createElement("div");
+  private canvas: HTMLCanvasElement | null = null;
+  private renderer: Libass | null = null;
+  private tail: Promise<void> = Promise.resolve();
   private generation = 0;
+  private epoch = 0;
   private delay = 0;
-  private busy = false;
+  private rendering = false;
+  private dead = false;
   private lastPrune = 0;
-  constructor(container: HTMLElement) {
-    this.canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none";
-    container.append(this.canvas);
+  private lastFrame = { mediaTime: 0, width: 1280, height: 720, expectedDisplayTime: 0 };
+  private fullTrack: string | null = null;
+  error: unknown = null;
+
+  constructor(container: HTMLElement, private readonly onError: (error: unknown) => void = () => undefined) {
+    this.host.dataset.fusionAss = "";
+    this.host.style.cssText = "position:absolute;inset:0;pointer-events:none;overflow:hidden";
+    this.mount(container);
   }
+
+  mount(container: HTMLElement) {
+    if (!this.dead) (container.parentElement ?? container).append(this.host);
+  }
+
+  private report(error: unknown) {
+    if (this.dead) return;
+    this.error = error;
+    this.host.dataset.subtitleError = "ASS rendering unavailable";
+    try { this.onError(error); } catch { /* A reporting callback must not break playback. */ }
+  }
+
+  private enqueue(operation: () => Promise<void>): Promise<void> {
+    const task = this.tail.then(operation);
+    this.tail = task.catch(error => this.report(error));
+    // Movi's renderer hooks are called without awaiting their returned promises.
+    return this.tail;
+  }
+
   configure(_track: SubtitleTrack, extradata?: Uint8Array, fonts?: Uint8Array[]) {
+    return this.configureContent(decoder.decode(extradata), fonts, false);
+  }
+
+  /** Complete external ASS/SSA retains all cues when seeking; embedded packets are re-read after a seek. */
+  loadText(content: string, fonts?: Uint8Array[]) {
+    return this.configureContent(content, fonts, true);
+  }
+
+  private configureContent(content: string, fonts: Uint8Array[] | undefined, complete: boolean) {
     const generation = ++this.generation;
-    this.ready = (async () => {
-      await this.renderer?.destroy(); this.renderer = null;
+    this.epoch++;
+    this.fullTrack = complete ? content : null;
+    this.lastPrune = 0;
+    return this.enqueue(async () => {
+      if (this.dead || generation !== this.generation) return;
+      const old = this.renderer;
+      this.renderer = null;
+      await old?.destroy();
+      this.canvas?.remove();
+      this.canvas = null;
       const { default: JASSUB } = await import("jassub");
-      if (generation !== this.generation) return;
-      this.renderer = new JASSUB({ canvas: this.canvas, subContent: new TextDecoder().decode(extradata), fonts: fonts ?? [], queryFonts: false,
-        libassMemoryLimit: 32 * 1024 * 1024, libassGlyphLimit: 8 * 1024 * 1024 });
-      await this.renderer.ready;
-    })();
-    return this.ready;
+      if (this.dead || generation !== this.generation) return;
+      // transferControlToOffscreen is single-use: each libass instance needs a fresh HTML canvas.
+      const canvas = document.createElement("canvas");
+      canvas.dataset.fusionAssCanvas = "";
+      canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none";
+      this.host.append(canvas);
+      this.canvas = canvas;
+      this.error = null;
+      delete this.host.dataset.subtitleError;
+      const renderer = new JASSUB({ canvas, subContent: content, fonts: fonts ?? [], queryFonts: false,
+        libassMemoryLimit: 32, libassGlyphLimit: 1000 });
+      this.renderer = renderer;
+      await renderer.ready;
+    });
   }
-  async pushPacket(packet: Packet) {
-    await this.ready;
-    await this.renderer?.renderer.processChunk(new TextDecoder().decode(packet.data), Math.round(packet.timestamp / 1000), Math.max(1, Math.round(packet.duration / 1000)));
+
+  pushPacket(packet: Packet) {
+    const generation = this.generation, epoch = this.epoch;
+    const text = decoder.decode(packet.data);
+    // Movi packets use seconds; libass Matroska chunks use milliseconds.
+    const start = Math.round(packet.timestamp * 1000);
+    const duration = packet.duration > 0 ? Math.max(1, Math.round(packet.duration * 1000)) : 5000;
+    return this.enqueue(async () => {
+      if (this.dead || generation !== this.generation || epoch !== this.epoch || this.fullTrack !== null) return;
+      await this.renderer?.renderer.processChunk(text, start, duration);
+    });
   }
-  async render(mediaTime: number, width: number, height: number) {
-    if (this.busy || !this.renderer) return;
-    this.busy = true;
-    try {
-      await this.ready;
-      await this.renderer?.manualRender({ mediaTime: mediaTime - this.delay, width, height, expectedDisplayTime: performance.now() });
-      if (mediaTime - this.lastPrune > 5) { this.lastPrune = mediaTime; await this.renderer?.renderer.pruneEvents(mediaTime - 60); }
-    } finally { this.busy = false; }
+
+  render(mediaTime: number, width: number, height: number) {
+    if (this.dead || this.rendering || width <= 0 || height <= 0) return Promise.resolve();
+    const generation = this.generation, epoch = this.epoch;
+    this.lastFrame = { mediaTime: mediaTime - this.delay, width, height, expectedDisplayTime: performance.now() };
+    const frame = this.lastFrame;
+    this.rendering = true;
+    return this.enqueue(async () => {
+      if (this.dead || generation !== this.generation || epoch !== this.epoch) return;
+      await this.renderer?.manualRender(frame, true);
+      if (this.fullTrack === null && mediaTime - this.lastPrune > 5) {
+        this.lastPrune = mediaTime;
+        await this.renderer?.renderer.pruneEvents(Math.round((mediaTime - 60) * 1000));
+      }
+    }).finally(() => { this.rendering = false; });
   }
-  setDelay(seconds: number) { this.delay = seconds; }
-  clear() { void this.ready.then(() => this.renderer?.renderer.removeAllEvents()); }
-  async destroy() { this.generation++; await this.ready.catch(() => undefined); await this.renderer?.destroy(); this.renderer = null; this.canvas.remove(); }
+
+  setDelay(seconds: number) { if (Number.isFinite(seconds)) this.delay = seconds; }
+
+  clear() {
+    this.epoch++;
+    this.lastPrune = 0;
+    const generation = this.generation;
+    void this.enqueue(async () => {
+      if (this.dead || generation !== this.generation || !this.renderer) return;
+      await this.renderer.renderer.removeAllEvents();
+      await this.renderer.manualRender(this.lastFrame, true);
+      if (this.fullTrack !== null) await this.renderer.renderer.setTrack(this.fullTrack);
+    });
+  }
+
+  destroy(): Promise<void> {
+    if (this.dead) return this.tail;
+    this.dead = true;
+    this.generation++;
+    this.epoch++;
+    this.host.remove();
+    return this.enqueue(async () => {
+      const renderer = this.renderer;
+      this.renderer = null;
+      try { await renderer?.destroy(); }
+      finally { this.canvas?.remove(); this.canvas = null; }
+    });
+  }
 }

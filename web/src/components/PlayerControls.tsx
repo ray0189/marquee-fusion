@@ -1,4 +1,4 @@
-import { Captions, useCaptionOptions, useMediaRemote, useMediaState, type MediaPlayerInstance } from "@vidstack/react";
+import { Captions, useCaptionOptions, useMediaRemote, useMediaState, type MediaPlayerInstance, type MediaProviderAdapter } from "@vidstack/react";
 import "@vidstack/react/player/styles/default/captions.css";
 import { Airplay, ArrowLeft, AudioLines, Cast, Info, Expand, Gauge, Loader2, Maximize, Minimize, Pause, PictureInPicture2, Play, RotateCcw, RotateCw, Settings, Shrink, Subtitles, Volume1, Volume2, VolumeX } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
@@ -86,11 +86,20 @@ export function PlayerControls(p: Props) {
   const quiet = muted || volume === 0;
   const [gainBoost, setGainBoost] = useState(1); // 1 = off; up to 2 (200%)
   const videoEl = () => p.player.current?.el?.querySelector("video") ?? null;
-  const boostable = canBoost(videoEl());
+  const fusionGain = () => {
+    const provider = p.player.current?.provider as MediaProviderAdapter | null | undefined;
+    return provider?.type === "fusion" ? provider.audioGain : undefined;
+  };
+  const boostable = !!fusionGain()?.supported || canBoost(videoEl());
   const level = quiet ? 0 : volume < 1 ? volume : gainBoost; // slider position: 0..1 volume, 1..2 boost
   const setLevel = (v: number) => {
     const video = videoEl();
-    if (v > 1 && video && applyBoost(video, v)) {
+    const gain = fusionGain();
+    if (gain?.supported) {
+      gain.setGain(v > 1 ? 10 ** ((12 * Math.min(1, v - 1)) / 20) : 1);
+      remote.changeVolume(Math.min(1, v));
+      setGainBoost(v > 1 ? v : 1);
+    } else if (v > 1 && video && applyBoost(video, v)) {
       remote.changeVolume(1);
       setGainBoost(v);
     } else {
@@ -105,6 +114,8 @@ export function PlayerControls(p: Props) {
   const src = useMediaState("currentSrc", p.player);
   useEffect(() => {
     if (gainBoost <= 1) return;
+    const gain = fusionGain();
+    if (gain?.supported) { gain.setGain(10 ** ((12 * (gainBoost - 1)) / 20)); return; }
     const video = videoEl();
     if (!video || boostOn(video)) return;
     const active = (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation?.hasBeenActive ?? true;

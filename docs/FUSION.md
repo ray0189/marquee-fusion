@@ -35,3 +35,7 @@ The full Movi path has played the local H.264/AAC fixture with hardware WebCodec
 ## Upstream API/licence compatibility
 
 Marquee is MIT; Movi's wrapper is Apache-2.0 and its native WASM includes separately licensed components; Mediabunny is MPL-2.0. No upstream codec files were modified. The integration uses public MoviPlayer, SourceAdapter, subtitle-renderer and Vidstack provider APIs. The tested Movi build recipe includes FFmpeg software HEVC, DTS, TrueHD and bitmap subtitle decoders and dav1d AV1. Preserve native notices, corresponding source/build access and LGPL replacement/relink rights when distributing compiled assets. See [third-party notices](THIRD_PARTY_LICENSES.md).
+
+### Pinned Movi compatibility patches
+
+`npm ci` in `web` runs `scripts/patch-movi.mjs`. It preserves Marquee's +12 dB boost by raising the pinned Movi 0.4.1 AudioRenderer volume ceiling from 2 to 4; all scheduling, output mixing and limiting remain upstream. The script checks both version and a single exact bundle match, is idempotent, and fails on upstream drift. Do not install with lifecycle scripts disabled when building this feature. The same script serializes upstream subtitle decode calls, preventing consecutive bitmap packets from sharing an in-flight FFmpeg subtitle result; seek/source generation checks stop obsolete work from resuming the demux loop. It also preserves a valid subtitle timestamp of zero across the upstream C bridge's missing-PTS sentinel. No upstream license notices are removed. See `FUSION-VALIDATION.md` for tests and remaining compatibility work.

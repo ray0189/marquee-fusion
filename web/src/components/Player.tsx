@@ -171,8 +171,8 @@ export function Player(p: Props) {
   const videoEl = () => (player.current?.el?.querySelector("video") as HTMLVideoElement | null) ?? null;
 
   const playReq = useCallback(
-    (mode: "direct" | "hls", audioIndex?: number | null) =>
-      mode === "hls" ? Promise.reject(new Error("Source locked: automatic transcoding is disabled")) : post<PlayResult>("/api/play", { media_type: p.type, tmdb_id: p.id, hash: p.hash, season: p.season, episode: p.episode, mode, audio_index: audioIndex ?? undefined }),
+    (mode: "direct" | "hls", audioIndex?: number | null, signal?: AbortSignal) =>
+      mode === "hls" ? Promise.reject(new Error("Source locked: automatic transcoding is disabled")) : post<PlayResult>("/api/play", { media_type: p.type, tmdb_id: p.id, hash: p.hash, season: p.season, episode: p.episode, mode, audio_index: audioIndex ?? undefined }, signal),
     [p.type, p.id, p.hash, p.season, p.episode],
   );
 
@@ -269,10 +269,10 @@ export function Player(p: Props) {
           // Same source, same transcode: a fresh link (refresh) or the same one again (reconnect).
           setStatus("Reconnecting…");
           const prev = readyRef.current;
-          res = restart.fresh || !prev || prev.mode !== "hls" ? await refreshPlay({ ...args, mode: "hls", audio_index: audio ?? undefined }) : { ...prev };
+          res = restart.fresh || !prev || prev.mode !== "hls" ? await refreshPlay({ ...args, mode: "hls", audio_index: audio ?? undefined }, controller.signal) : { ...prev };
         } else if (restart?.stage === "direct" || restart?.stage === "remux") {
           setStatus(restart.fresh ? "Getting a fresh link…" : "Reconnecting…");
-          const direct = restart.fresh || !directRes.current ? await refreshPlay({ ...args, mode: "direct" }) : directRes.current;
+          const direct = restart.fresh || !directRes.current ? await refreshPlay({ ...args, mode: "direct" }, controller.signal) : directRes.current;
           const previous = directRes.current;
           if (restart && previous?.file && (!direct.file || previous.file.name !== direct.file.name || previous.file.size !== direct.file.size)) throw new Error("Refreshed link changed the selected file; playback was stopped.");
           directRes.current = direct;
@@ -288,7 +288,7 @@ export function Player(p: Props) {
           }
         } else {
           setStatus("Preparing the stream…");
-          const direct = await playReq("direct");
+          const direct = await playReq("direct", undefined, controller.signal);
           const previous = directRes.current;
           if (restart && previous?.file && (!direct.file || previous.file.name !== direct.file.name || previous.file.size !== direct.file.size)) throw new Error("Refreshed link changed the selected file; playback was stopped.");
           directRes.current = direct;
@@ -721,10 +721,10 @@ export function Player(p: Props) {
     ? (() => {
         const st = eng.stats?.();
         const path = st?.backend === "libav" ? `FFmpeg${st.transcode ? `, ${st.transcode.from} → H.264` : ""}` : "fast path";
-        return `MME ${FUSION_VERSION} (${path})`;
+        return `Marquee Fusion ${FUSION_VERSION} (${st?.backend === "movi" ? "Movi full decoder" : path})`;
       })()
     : ready.mode === "remux"
-    ? `Legacy remux${fusionEnabled() ? " (MME couldn't start)" : ""}`
+    ? `Legacy remux${fusionEnabled() ? " (selected compatibility engine)" : ""}`
     : ready.mode === "direct"
     ? "Direct play (browser)"
     : "TorBox transcode (HLS)";
@@ -828,7 +828,8 @@ export function Player(p: Props) {
             onProviderSetup={(provider) => {
               if (remux.current && isVideoProvider(provider)) remux.current.bind(provider.video);
               const vid = (provider as { video?: unknown }).video;
-              if (vid instanceof HTMLVideoElement) diagnostics.attach(vid, { mode: ready.mode, session: remux.current, startedAt: performance.now() - (Date.now() - t0.current) });
+              if (remux.current?.metrics) diagnostics.attachSession(remux.current, ready.mode);
+              else if (vid instanceof HTMLVideoElement) diagnostics.attach(vid, { mode: ready.mode, session: remux.current, startedAt: performance.now() - (Date.now() - t0.current) });
             }}
             onProviderChange={(provider) => {
               if (isHLSProvider(provider)) {
@@ -945,7 +946,7 @@ export function Player(p: Props) {
                 problemRef.current({ kind: "stall", seconds: STALL_ACT_S, seeking: false, paused: false, online: navigator.onLine, hidden: document.hidden });
                 return;
               }
-              if (p.next) p.onNext();
+              // Keep the selected file locked at end-of-file; Next remains an explicit user action.
             }}
             onError={(detail) => {
               console.error("[marquee] playback error", detail);

@@ -71,6 +71,7 @@ function aheadOf(b: TimeRanges | undefined, t: number): number {
 
 export function getPlaybackStats(video: HTMLVideoElement | null, session: EngineSession | null, opts: { path?: string } = {}): PlaybackStats {
   const st = session?.stats?.() ?? null;
+  const live = session?.metrics?.();
   const lane = (k: string) => st?.lanes.find((l) => l.kind === k) ?? null;
   const vl = lane("video");
   const al = lane("audio");
@@ -96,30 +97,30 @@ export function getPlaybackStats(video: HTMLVideoElement | null, session: Engine
       height: video?.videoHeight || st?.video.height || 0,
       fps: round(st?.video.fps),
       hdr: st ? st.video.hdr : null,
-      decoder: session ? decoder : "browser",
+      decoder: live?.decoder ?? (session ? decoder : "browser"),
       decodeFps: round(st?.decodeRate?.fps),
       contentFps: round(st?.decodeRate?.contentFps),
       governorLevel: st?.decodeRate ? st.decodeRate.level : null,
     },
     audio: {
       codec: a?.codec ?? null,
-      output: a ? (a.copy ? "copy" : a.out) : null,
+      output: a ? (a.copy ? "copy" : live ? "PCM / Web Audio" : a.out) : null,
       channels: a?.channels ?? null,
       mix: st?.audioMix ? `${st.audioMix.layout} → stereo (${st.audioMix.impl})` : null,
       track: a?.label ?? null,
     },
     bitrateKbps: { video: vl ? round((vl.rateKBps * 8 * 1024) / 1000, 0) : null, audio: al ? round((al.rateKBps * 8 * 1024) / 1000, 0) : null },
     throughputMbps: round(st?.network?.measuredMbps ?? measuredMbps()),
-    bufferedSeconds: { playable: round(aheadOf(video?.buffered, t)) ?? 0, video: round(vl?.ahead), audio: round(al?.ahead) },
+    bufferedSeconds: { playable: round(live?.buffered ?? aheadOf(video?.buffered, t)) ?? 0, video: round(vl?.ahead), audio: round(al?.ahead) },
     bufferedMB: { video: round(vl?.bytesAheadMB), audio: round(al?.bytesAheadMB), videoCap: round(vl?.capMB, 0), audioCap: round(al?.capMB, 0) },
     speed: { video: round(vl?.speed, 2) || null, audio: round(al?.speed, 2) || null },
-    frames: { total: q?.totalVideoFrames ?? null, dropped: q?.droppedVideoFrames ?? null, droppedPct: q && q.totalVideoFrames ? round((100 * q.droppedVideoFrames) / q.totalVideoFrames, 2) : null },
+    frames: { total: live?.frames ?? q?.totalVideoFrames ?? null, dropped: live ? null : q?.droppedVideoFrames ?? null, droppedPct: !live && q && q.totalVideoFrames ? round((100 * q.droppedVideoFrames) / q.totalVideoFrames, 2) : null },
     recoveries: st?.recoveries ?? null,
     gapsSkipped: st?.gapsSkipped ?? null,
     holesRefilled: st?.holesRefilled ?? null,
     lastRecovery: st?.lastRecovery || null,
     heapMB: mem ? round(mem.usedJSHeapSize / 1048576) : null,
-    paused: video?.paused ?? true,
+    paused: live?.paused ?? video?.paused ?? true,
     readyState: video?.readyState ?? 0,
   };
 }

@@ -93,3 +93,33 @@ The test deployment was exercised through its actual viewer UI in Brave on the M
 The user reported black-screen/no-playback behavior on an iPhone 17 Pro and M1 iPad Pro. Those physical devices have not been connected to automated tests. Inspection found a provider integration defect: upstream Movi explicitly allows `play()` to resolve while an unmuted AudioContext remains blocked/suspended, leaving its element wrapper to handle autoplay recovery. Fusion's custom provider had omitted that check. It now pauses and rejects with `NotAllowedError`, allowing the existing Vidstack/Marquee muted retry and tap-for-sound interface to run without changing the selected file, video resolution or quality.
 
 The normal provider/clock/seek check and a controlled suspended-audio regression both passed, along with the production build and 45 player unit tests. This establishes the corrected adapter behavior; it does **not** establish that this is the only cause of the reported iOS failure or that large 4K playback is fixed on those devices. Redeploy the test branch and retest on the actual devices. No server configuration or deployment was changed by this test.
+
+## Follow-up compatibility fixes — 7 December 2026
+
+The continuation corrects several gaps rather than treating full Movi import as feature parity:
+
+- Embedded subtitle selection now awaits Movi's public `selectSubtitleTrack`, which configures the decoder; direct TrackManager selection only changed metadata.
+- ASS packet timestamps/durations are converted from Movi seconds to libass milliseconds. libass gets a separate visible host, fresh canvases after reconfiguration, bounded glyph/cache settings and serialized lifecycle operations.
+- The canvas provider supports Marquee's +12 dB boost through Movi's existing audio graph and stable-audio limiter. Logical UI volume stays within 0–1. A version-pinned, exact-match postinstall patch raises Movi 0.4.1's AudioRenderer gain ceiling from 2 to 4. Review `web/scripts/patch-movi.mjs` before any upstream version update; it rejects a changed bundle. This is not an acoustic fidelity measurement.
+- Transport caches use 16/24/32 MiB for mobile data-saver/default/long, including iPadOS desktop user agents, versus 24/40/64 MiB on desktop. These bounds exclude decoder, WASM and GPU memory and do not establish an iOS memory limit or prove the reported black-screen issue fixed.
+- Diagnostics read the actual Movi clock, buffered time, decoder label and presented frame counter. Frames reset on seek upstream; dropped frames remain unavailable instead of using the hidden native video's zero counts. Startup time is first-frame observation, not a calibrated display timestamp. Rebuffer figures follow upstream buffering state transitions.
+- WebGL2 initialization failure is surfaced explicitly; a lost rendering context pauses the same source and reports an actionable error. This does not automatically switch sources or quality.
+- End-of-file no longer automatically selects the next file. The manual Next control remains available.
+
+Local validation: production TypeScript/Vite build; 49 playback unit checks; four Brave provider checks covering clock/seek, blocked-audio muted recovery and +12 dB gain/logical volume/reset/source identity, and GPU context loss. Four visible subtitle checks cover ASS, SSA, external ASS renderer seek retention, and generated embedded PGS composition/selection-off. The pinned bridge patch also avoids treating a valid subtitle PTS of zero as missing. Unknown-duration bitmap cues still inherit upstream duration heuristics; exact PGS display lifetime and real-media seek behavior need further validation. A previous optimized dependency cache caused the first boost regression to see the unpatched ceiling; rebuilding Vite's cache resolved it. Clean installs apply the patch through npm postinstall.
+
+Still outstanding: physical iPhone/iPad large-file validation; calibrated multichannel mapping and HDR/display output; OPFS disk read-ahead parity; embedded font attachment extraction; external ASS selection through the application UI; sustained playback and memory improvements. Do not interpret generated fixture or desktop results as device-wide compatibility.
+
+
+### Source-switch startup and the continuing iOS issue
+
+The user confirmed the black-screen issue remains on their iPhone 17 Pro and M1 iPad Pro running their latest OS updates. No exact OS build or physical-device trace is available. The earlier autoplay fix must not be treated as a resolved device bug.
+
+Source replacement now aborts the link request as well as the media open. A transport created before `player.load()` adopted it was previously omitted from `destroy()`; that leaked downloads during metadata cancellation. Sessions now explicitly close that transport and stop awaiting obsolete imports/probes/load/seek immediately. Mediabunny uses `getFormat()` for header sniffing instead of `getMimeType()`'s additional track/codec walk. A controlled browser regression proves active requests abort, cancellation returns promptly, and no new live requests or mounted canvas remain.
+
+Conventional MP4/M4V/MOV with recognized H.264/HEVC/AV1 and AAC/AC-3/E-AC-3 can choose the native iOS lane before loading Movi, provided browser codec probes accept every reported audio codec. The selected URL and encoded quality stay unchanged. Unknown codecs, DTS/TrueHD and Matroska retain the full Movi path; explicit remux/software choices bypass this native optimization. An emulated iPhone-agent planner check validates routing and URL identity; it is not a physical iOS playback test. This change does not resolve or establish support for large 4K MKV on iOS.
+
+A clean separate npm installation exercised the exact-match postinstall patches successfully. No deployment, production change or original Marquee branch mutation was performed.
+
+
+Final local browser suite: **19 passed, one skipped** in Brave (51.5 s). The skipped case requires a separately supplied real-media matrix. This includes the four provider checks, two startup/cancellation checks and four visible subtitle checks; the generated PGS fixture was present locally. The baseline native/remux checks also passed. The full Movi synthetic run is saved in [compatibility follow-up observations](benchmarks/fusion-compatibility-followup.json): first observed frame 3.21 s, seek 0.41 s, 189 presented frames across the short run. This is a low-bitrate synthetic fixture; it does not establish sustained high-bitrate 4K performance or calibrated A/V synchronization. In `chromium.json`, the historical `fusion` baseline label refers to the Mediabunny compatibility remux, not the full Movi decoder.

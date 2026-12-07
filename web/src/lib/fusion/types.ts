@@ -17,7 +17,7 @@ export interface TrackInfo {
   decodable: boolean;
 }
 
-/** What the player needs from a browser-side playback session: the legacy RemuxSession and MmeSession both fit. */
+/** What the player needs from a browser-side playback session: the native remux and Movi sessions both fit. */
 export interface EngineSession {
   readonly url: string;
   readonly src: string;
@@ -30,12 +30,15 @@ export interface EngineSession {
   onError: (e: unknown) => void;
   onAudioSwitched: () => void;
   readonly appended: number;
-  /** "legacy" (lib/remux.ts) or "mme". */
+  /** "legacy" (lib/remux.ts) or "fusion" (Movi). */
   readonly engine: "legacy" | "fusion";
   bind(video: HTMLVideoElement): void;
   switchAudio(i: number): Promise<void>;
   destroy(): void;
   stats?(): EngineStats;
+  metrics?(): { position: number; paused: boolean; buffered: number; frames: number | null; decoder: string;
+    startupMs: number | null; rebuffers: number; rebufferMs: number };
+
 }
 
 export interface LaneStats {

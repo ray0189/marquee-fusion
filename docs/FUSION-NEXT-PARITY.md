@@ -32,3 +32,7 @@ These conflicts occur at several boundaries, not only the planner: the server tr
 At the initial continuation audit, all **72** changed/added `api/` files and all **8** changed/added admin UI feature files from `a198707..b4aa00d` were byte-identical to the reference snapshot. Later intentional engine/source-lock edits can change those hashes. Twelve of sixteen playback adapter files were identical; the four expected differences were engine contracts, diagnostics, capability/client mapping and preferences. This is source-preservation evidence only; it is not a replacement for running the expanded suites.
 
 Upstream's own progress reports contain unverified items. Keep their distinction between mocked/unit evidence and real PostgreSQL, provider, S3, Cloudflare, migration and hardware playback evidence. Do not inherit an upstream “done” label as a fresh validation result.
+
+## Compatibility follow-up
+
+The continuation restores canvas-provider audio boost and corrects embedded subtitle selection plus ASS timing/host/lifecycle behavior. See `FUSION-VALIDATION.md` for evidence and unresolved parity items. It also removes an overlooked end-of-file automatic Next transition; this intentionally follows source locking rather than the reference's automatic navigation. Movi diagnostics now replace measurements from the inactive native video anchor. OPFS read-ahead, embedded attachment fonts, calibrated channel mapping and HDR output remain open; their original requirements above still apply.

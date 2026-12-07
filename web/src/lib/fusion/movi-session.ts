@@ -1,6 +1,8 @@
 import type { MoviPlayer, SourceAdapter } from "movi-player/player";
 import type { EngineSession, EngineStats, FusionAudio, TrackInfo } from "./types";
 import { getPreferences } from "./preferences";
+import { abortable } from "./abort";
+import { readCacheMB } from "./buffer-policy";
 import { audioScore } from "./audio";
 import { FUSION_VERSION } from "./flags";
 
@@ -23,8 +25,22 @@ export class MoviSession implements EngineSession {
   onError: (e: unknown) => void = () => undefined;
   onAudioSwitched = () => undefined;
   private dead = false;
+  private readonly contextLost = () => {
+    if (this.dead) return;
+    this.player?.pause();
+    this.onError(new Error("The browser lost its video rendering context. Reload this selected source to retry."));
+  };
+  private openedAt = performance.now();
+  private firstFrameMs: number | null = null;
+  private rebuffers = 0;
+  private waitingAt: number | null = null;
+  private rebufferMs = 0;
+  private hasPlayed = false;
+
   private input: import("mediabunny").Input | null = null;
+  private source: SourceAdapter | null = null;
   private constructor(readonly src: string) {
+    this.canvas.addEventListener("webglcontextlost", this.contextLost);
     this.canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:contain";
     this.overlay.style.cssText = "position:absolute;inset:0;pointer-events:none;overflow:hidden";
   }
@@ -35,23 +51,34 @@ export class MoviSession implements EngineSession {
     signal?.addEventListener("abort", abort, { once: true });
     try {
       signal?.throwIfAborted();
-      const engine = await import("movi-player/player");
+      const engine = await abortable(import("movi-player/player"), signal);
       signal?.throwIfAborted();
       const preferences = getPreferences();
-      const budget = preferences.buffering === "data-saver" ? 24 : preferences.buffering === "long" ? 64 : 40;
-      const source = new engine.HttpSource(src, {}, budget);
+      const budget = readCacheMB(preferences.buffering, navigator);
+      const source = session.source = new engine.HttpSource(src, {}, budget);
       session.player = new engine.MoviPlayer({ sourceAdapter: source, canvas: session.canvas, renderer: "canvas",
         decoder: preferences.softwareDecode === "always" || preferences.hardwareAcceleration === "prefer-software" ? "software" : "auto",
         cache: { type: "lru", maxSizeMB: budget }, enablePreviews: false });
       session.player.setAutoQuality(false);
       session.player.setBindAV(true);
+      session.player.on("stateChange", state => {
+        if (state === "buffering" && session.hasPlayed && session.waitingAt === null) {
+          session.rebuffers++; session.waitingAt = performance.now();
+        } else if (state !== "buffering" && session.waitingAt !== null) {
+          session.rebufferMs += performance.now() - session.waitingAt; session.waitingAt = null;
+        }
+        if (state === "playing") session.hasPlayed = true;
+      });
+      session.player.on("timeUpdate", () => session.observeFrame());
       session.player.on("error", error => { if (!session.dead) session.onError(error); });
       // Mediabunny shares this one transport only for metadata inspection. It never runs a decoder/clock.
-      await session.probeMetadata(source).catch(() => undefined);
+      await abortable(session.probeMetadata(source).catch(() => undefined), signal);
       if (session.dead) throw new Error("Media opening cancelled");
-      await session.player.load();
+      await abortable(session.player.load(), signal);
       signal?.throwIfAborted();
       if (session.dead) throw new Error("Media opening cancelled");
+      if (session.player.getVideoTracks().length && !session.canvas.getContext("webgl2"))
+        throw new Error("WebGL2 video rendering is unavailable in this browser. The selected file has not been changed.");
       const info = session.player.getMediaInfo();
       session.duration = session.player.getDuration();
       session.container ||= info?.formatName ?? "";
@@ -62,9 +89,9 @@ export class MoviSession implements EngineSession {
         channels: track.channels, copy: false, out: null }));
       session.allAudio = session.audios.map(track => ({ ...track, decodable: true }));
       session.audioIndex = session.audios.reduce((best, track, i, all) => audioScore(track, lang) > audioScore(all[best], lang) ? i : best, 0);
-      if (session.audios.length) session.player.trackManager.selectAudioTrack(session.audios[session.audioIndex].index);
+      if (session.audios.length) session.player.selectAudioTrack(session.audios[session.audioIndex].index);
       session.player.setSubtitleOverlay(session.overlay);
-      if (startAt > 0) await session.player.seek(startAt);
+      if (startAt > 0) await abortable(session.player.seek(startAt), signal);
       sessions.set(session.url, session);
       return session;
     } catch (error) { session.destroy(); throw error; }
@@ -73,11 +100,13 @@ export class MoviSession implements EngineSession {
   private async probeMetadata(source: SourceAdapter) {
     const mb = await import("mediabunny");
     if (this.dead) return;
-    this.input = new mb.Input({ source: new mb.CustomSource({ getSize: () => source.getSize(),
+    const input = this.input = new mb.Input({ source: new mb.CustomSource({ getSize: () => source.getSize(),
       read: async (start, end) => new Uint8Array(await source.read(start, end - start)),
       maxCacheSize: 0, prefetchProfile: "none" }), formats: mb.ALL_FORMATS });
-    try { this.container = (await this.input.getMimeType()).split(";")[0]; }
-    finally { this.input.dispose(); this.input = null; }
+    // Format sniffing needs only the header. getMimeType also walks tracks/codecs and can
+    // seek to remote indexes before Movi repeats the same work during load().
+    try { this.container = (await input.getFormat()).mimeType; }
+    finally { input.dispose(); if (this.input === input) this.input = null; }
   }
   mount(target: HTMLElement) {
     if (this.dead) throw new Error("Playback session was closed");
@@ -87,9 +116,20 @@ export class MoviSession implements EngineSession {
   async switchAudio(index: number) {
     const track = this.audios[index];
     if (!track || this.dead) return;
-    this.player.trackManager.selectAudioTrack(track.index);
+    this.player.selectAudioTrack(track.index);
     this.audioIndex = index;
     this.onAudioSwitched();
+  }
+  private observeFrame() {
+    if (this.firstFrameMs === null && (this.player.getRenderHealth()?.framesPresented ?? 0) > 0)
+      this.firstFrameMs = performance.now() - this.openedAt;
+  }
+  metrics() {
+    this.observeFrame();
+    return { position: this.player.getCurrentTime(), paused: this.player.getState() !== "playing",
+      buffered: this.player.getBufferedTime(), frames: this.player.getRenderHealth()?.framesPresented ?? null,
+      decoder: String(this.player.getStats()["Video Decoder"] ?? "unknown"), startupMs: this.firstFrameMs,
+      rebuffers: this.rebuffers, rebufferMs: this.rebufferMs + (this.waitingAt === null ? 0 : performance.now() - this.waitingAt) };
   }
   stats(): EngineStats {
     const info = this.player.getVideoTracks()[0];
@@ -108,8 +148,12 @@ export class MoviSession implements EngineSession {
     if (this.dead) return;
     this.dead = true;
     sessions.delete(this.url);
+    // The transport exists before player.load() adopts it. Close it explicitly even
+    // when cancellation occurs during Mediabunny format sniffing.
+    this.source?.close(); this.source = null;
     this.input?.dispose(); this.input = null;
     this.player?.destroy();
+    this.canvas.removeEventListener("webglcontextlost", this.contextLost);
     this.canvas.remove(); this.overlay.remove();
   }
 }
