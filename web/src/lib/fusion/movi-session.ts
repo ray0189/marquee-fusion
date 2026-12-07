@@ -42,7 +42,6 @@ export class MoviSession implements EngineSession {
   private rebufferMs = 0;
   private hasPlayed = false;
 
-  private input: import("mediabunny").Input | null = null;
   private source: SourceAdapter | null = null;
   private constructor(readonly src: string) {
     this.canvas.addEventListener("webglcontextlost", this.contextLost);
@@ -79,9 +78,7 @@ export class MoviSession implements EngineSession {
       });
       session.player.on("timeUpdate", () => session.observeFrame());
       session.player.on("error", error => { if (!session.dead) session.onError(error); });
-      // Mediabunny shares this one transport only for metadata inspection. It never runs a decoder/clock.
-      await abortable(session.probeMetadata(source).catch(() => undefined), signal);
-      if (session.dead) throw new Error("Media opening cancelled");
+      // One probe: Movi's own (FFmpeg) open below names the container too; no separate Mediabunny pass.
       session.phase("formatReady");
       await abortable(session.player.load(), signal);
       session.phase("loaded");
@@ -107,17 +104,6 @@ export class MoviSession implements EngineSession {
       return session;
     } catch (error) { session.destroy(); throw error; }
     finally { signal?.removeEventListener("abort", abort); }
-  }
-  private async probeMetadata(source: SourceAdapter) {
-    const mb = await import("mediabunny");
-    if (this.dead) return;
-    const input = this.input = new mb.Input({ source: new mb.CustomSource({ getSize: () => source.getSize(),
-      read: async (start, end) => new Uint8Array(await source.read(start, end - start)),
-      maxCacheSize: 0, prefetchProfile: "none" }), formats: mb.ALL_FORMATS });
-    // Format sniffing needs only the header. getMimeType also walks tracks/codecs and can
-    // seek to remote indexes before Movi repeats the same work during load().
-    try { this.container = (await input.getFormat()).mimeType; }
-    finally { input.dispose(); if (this.input === input) this.input = null; }
   }
   mount(target: HTMLElement) {
     if (this.dead) throw new Error("Playback session was closed");
@@ -173,10 +159,8 @@ export class MoviSession implements EngineSession {
     if (this.dead) return;
     this.dead = true;
     sessions.delete(this.url);
-    // The transport exists before player.load() adopts it. Close it explicitly even
-    // when cancellation occurs during Mediabunny format sniffing.
+    // The transport exists before player.load() adopts it: close it explicitly even when opening is cancelled.
     this.source?.close(); this.source = null;
-    this.input?.dispose(); this.input = null;
     this.player?.destroy();
     this.canvas.removeEventListener("webglcontextlost", this.contextLost);
     this.canvas.remove(); this.overlay.remove();

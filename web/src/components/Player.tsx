@@ -8,7 +8,6 @@ import { isSafari } from "../lib/compat";
 import { device } from "../lib/device";
 import { epLabel, fmtSize } from "../lib/format";
 import { boostOn, boostState, wakeBoost } from "../lib/boost";
-import { HlsWarmer } from "../lib/hlsWarm";
 import { planFile, type Plan, type Stage } from "../lib/plan";
 import { audioScore, remuxSupported, warmRemux } from "../lib/remux";
 import { diagnostics, installDiagnostics } from "@marquee/fusion/diagnostics";
@@ -28,7 +27,6 @@ import { warmMoviEngine } from "../lib/fusion/engine-loader";
 import { FusionProviderLoader } from "../lib/fusion/provider";
 import { PlayerControls, type AudioOption } from "./PlayerControls";
 import { videoMissing } from "../lib/fusion/video-presence";
-import { getPreferences } from "../lib/fusion/preferences";
 import { deliveryOf } from "../lib/playback/diagnostics";
 import type { AudioTrack, MediaType, PlayResult, Release, SubtitleTrack } from "../types";
 
@@ -93,7 +91,6 @@ export function Player(p: Props) {
   const [status, setStatus] = useState("Finding the fastest route…");
   const [error, setError] = useState<string | null>(null);
   const [subs, setSubs] = useState<SubtitleTrack[]>([]);
-  const warmer = useRef<HlsWarmer | null>(null);
   // The browser refused to start with sound (the tap on Play was too long ago by the time the video was ready):
   // play muted instead of sitting paused, and offer one tap for sound.
   const [soundBlocked, setSoundBlocked] = useState(false);
@@ -102,7 +99,6 @@ export function Player(p: Props) {
   const [audio, setAudio] = useState<number | null>(null);
   const [showNext, setShowNext] = useState(false);
   const [switching, setSwitching] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null); // quiet, non-error message (automatic fixes)
   const noticeT = useRef<number>();
   const say = useCallback((m: string, ms = 4500) => {
@@ -118,9 +114,6 @@ export function Player(p: Props) {
   const readyRef = useRef<PlayResult | null>(null);
   const [restartGen, setRestartGen] = useState(0);
   const restartReq = useRef<Restart | null>(null);
-  const triedLegacy = useRef(false);
-  // The automatic native lane (Mediabunny remux) failed: Movi gets the same file once.
-  const triedMoviAfterNative = useRef(false);
   const recovering = useRef(false);
   const fixes = useRef<string[]>([]);
   const alive = useRef(true);
@@ -170,15 +163,17 @@ export function Player(p: Props) {
   const placeNow = () => (lastPos.current > 1 ? lastPos.current : 0) || player.current?.currentTime || resumeAt.current;
   const resumed = useRef(false);
   const playing = useRef(false); // has this source produced a frame yet?
-  const tried = useRef<Set<Stage>>(new Set());
+  // Lanes this source has had, in ladder order: "direct", "remux", then the on-device engines "native" (Mediabunny
+  // remux to the browser's hardware player) and "movi" (full software decoder). Each gets one go per source.
+  const tried = useRef<Set<string>>(new Set());
   const directRes = useRef<PlayResult | null>(null);
   const startedFor = useRef<string | null>(null);
   readyRef.current = ready;
   const videoEl = () => (player.current?.el?.querySelector("video") as HTMLVideoElement | null) ?? null;
 
   const playReq = useCallback(
-    (mode: "direct" | "hls", audioIndex?: number | null, signal?: AbortSignal) =>
-      mode === "hls" ? Promise.reject(new Error("Source locked: automatic transcoding is disabled")) : post<PlayResult>("/api/play", { media_type: p.type, tmdb_id: p.id, hash: p.hash, season: p.season, episode: p.episode, mode, audio_index: audioIndex ?? undefined }, signal),
+    (mode: "direct", audioIndex?: number | null, signal?: AbortSignal) =>
+      post<PlayResult>("/api/play", { media_type: p.type, tmdb_id: p.id, hash: p.hash, season: p.season, episode: p.episode, mode, audio_index: audioIndex ?? undefined }, signal),
     [p.type, p.id, p.hash, p.season, p.episode],
   );
 
@@ -207,6 +202,7 @@ export function Player(p: Props) {
           return null;
         }
         tried.current.add("remux");
+        tried.current.add(session.engine === "fusion" ? "movi" : "native");
         session.onError = (e) => problemRef.current({ kind: "engine", message: (e as Error)?.message || String(e) });
         remux.current = session;
         setRemuxAudios(session.audios.map((a) => ({ label: a.label, lang: a.lang, copy: a.copy })));
@@ -234,8 +230,6 @@ export function Player(p: Props) {
     restartReq.current = null;
     if (newSource) {
       p.ladder.onSourceChange();
-      triedLegacy.current = false;
-      triedMoviAfterNative.current = false;
       lastDur.current = null;
     }
     startedHash.current = p.hash;
@@ -277,12 +271,7 @@ export function Player(p: Props) {
         if (fusionEnabled() && restart?.engine !== "legacy" && p.release && !["mp4", "m4v", "mov"].includes(p.release.container))
           void warmMoviEngine().catch(() => undefined);
         let res: PlayResult | null;
-        if (restart?.stage === "hls") {
-          // Same source, same transcode: a fresh link (refresh) or the same one again (reconnect).
-          setStatus("Reconnecting…");
-          const prev = readyRef.current;
-          res = restart.fresh || !prev || prev.mode !== "hls" ? await refreshPlay({ ...args, mode: "hls", audio_index: audio ?? undefined }, controller.signal) : { ...prev };
-        } else if (restart?.stage === "direct" || restart?.stage === "remux") {
+        if (restart?.stage === "direct" || restart?.stage === "remux") {
           setStatus(restart.fresh ? "Getting a fresh link…" : "Reconnecting…");
           const direct = restart.fresh || !directRes.current ? await refreshPlay({ ...args, mode: "direct" }, controller.signal) : directRes.current;
           const previous = directRes.current;
@@ -346,7 +335,7 @@ export function Player(p: Props) {
     return () => clearInterval(t);
   }, [ready, error]);
 
-  // Something didn't work: step down one rung (direct -> browser remux -> TorBox transcode), keeping the position.
+  // Something didn't work: step down one rung (direct -> on-device playback of the same file), keeping the position.
   const fallback = useCallback(
     async (from: Stage, reason = "", skipRemux = false) => {
       const generation = sourceGeneration.current;
@@ -376,14 +365,7 @@ export function Player(p: Props) {
           }
           plan.session?.destroy();
         }
-        if (!tried.current.has("hls") && prefsRef.current.providerTranscoding !== "never") {
-          tried.current.add("hls");
-          setStatus("Switching to a transcoded stream…");
-          const res = await playReq("hls", audio);
-          return void setReady({ ...res, note: `${from === "remux" ? "Browser remux" : "Direct play"} stopped${reason ? ` (${reason.slice(0, 120)})` : ""}, so TorBox converts it` });
-        }
-        // Nothing left on this source: the ladder decides (another source, or show the error).
-        tried.current.add("hls");
+        // Nothing left on this source (no automatic transcoding): the ladder decides (another source, or the error).
         problemRef.current({ kind: "media", code: 4, message: "no playable path on this device" });
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) return fail(e);
@@ -400,8 +382,11 @@ export function Player(p: Props) {
   // Every automatic reaction to a problem goes through here: classify it, ask the ladder for the next step
   // (bounded, see lib/playback/recovery.ts), run it. Seeking, pausing and short blips never get this far.
   const startErr = useRef<unknown>(null);
-  /** The session is the automatic native lane (Mediabunny remux), not an engine the viewer chose. */
-  const autoNativeLane = () => remux.current?.engine === "legacy" && getPreferences().engine !== "legacy";
+  /** The other on-device engine for the same file, if it hasn't had its go yet. */
+  const otherLane = (): "native" | "movi" | null => {
+    const other = remux.current?.engine === "fusion" ? "native" : "movi";
+    return tried.current.has(other) || (other === "native" && !remuxSupported()) ? null : other;
+  };
   const restartWith = (r: Restart) => {
     restartReq.current = r;
     setReady(null);
@@ -442,7 +427,7 @@ export function Player(p: Props) {
 
     const mode = readyRef.current?.mode ?? null;
     const ctx: LadderCtx = {
-      engineAvailable: (mode === "direct" && remuxSupported() && !tried.current.has("remux")) || (mode === "remux" && remux.current?.engine === "fusion" && !triedLegacy.current) || (mode === "remux" && autoNativeLane() && !triedMoviAfterNative.current),
+      engineAvailable: (mode === "direct" && remuxSupported() && !tried.current.has("remux")) || (mode === "remux" && otherLane() !== null),
       transcodeAvailable: false,
       refreshAvailable: mode !== null || !startErr.current,
       autoSwitch: false,
@@ -476,13 +461,9 @@ export function Player(p: Props) {
             restartWith({ stage: mode, fresh: step === "refresh" });
             break;
           case "engine":
-            if (mode === "remux" && autoNativeLane() && !triedMoviAfterNative.current) {
-              // Same file, same quality: Movi decodes it instead of the browser's own player.
-              triedMoviAfterNative.current = true;
-              restartWith({ stage: "remux", fresh: false, engine: "fusion" });
-            } else if (mode === "remux") {
-              triedLegacy.current = true;
-              restartWith({ stage: "remux", fresh: false, engine: "legacy" });
+            if (mode === "remux" && otherLane()) {
+              // Same file, same quality, the other on-device engine.
+              restartWith({ stage: "remux", fresh: false, engine: otherLane() === "movi" ? "fusion" : "legacy" });
             } else await fallbackRef.current("direct", v.detail);
             break;
           case "transcode":
@@ -588,8 +569,7 @@ export function Player(p: Props) {
     return () => clearInterval(t);
   }, [ready]);
 
-  // Audio switching. Browser remux: instant, in place. HLS: the manifest carries every language where TorBox
-  // makes one, otherwise a new stream is built while the current one KEEPS PLAYING, then swapped at the same second.
+  // Audio switching: instant, in place (on-device session or the browser's own track list).
   const rememberLang = (lang?: string) => {
     if (lang && /^[a-z]{2}$/.test(lang2(lang))) setPrefs({ audioLanguage: lang2(lang) });
   };
@@ -613,23 +593,9 @@ export function Player(p: Props) {
       pl.audioTracks[index].selected = true; // instant
       return;
     }
-    const at = pl?.currentTime || resumeAt.current;
-    const was = audio;
+    // Direct play exposes one audio track here: read every track by opening the same file on-device.
     setAudio(index);
-    setSwitching("Switching audio. TorBox is preparing it, the film keeps playing meanwhile…");
-    try {
-      const res = await playReq("hls", index);
-      resumeAt.current = Math.max(0, (player.current?.currentTime ?? at) - 1);
-      resumed.current = false;
-      tried.current.add("hls");
-      setReady(res);
-    } catch (e) {
-      setAudio(was);
-      setToast(e instanceof ApiError ? e.message : "Couldn't switch audio.");
-      setTimeout(() => setToast(null), 5000);
-    } finally {
-      setSwitching(null);
-    }
+    if (remuxSupported()) void fallbackRef.current("direct", "reading every audio track");
   };
 
   // Use the viewer's usual language automatically (once per source) when it exists and isn't already selected.
@@ -641,13 +607,6 @@ export function Player(p: Props) {
     const i = tracks.findIndex((t) => lang2(t.lang) === want);
     if (i >= 0 && i !== cur && player.current?.audioTracks[i]) player.current.audioTracks[i].selected = true;
   };
-
-  // Transcoded streams: warm TorBox up at the scrub position before the seek happens (see hlsWarm.ts)
-  const hlsUrl = ready?.mode === "hls" ? ready.url : null;
-  useEffect(() => {
-    warmer.current = hlsUrl ? new HlsWarmer(hlsUrl) : null;
-    return () => warmer.current?.dispose();
-  }, [hlsUrl]);
 
   // External subtitles, ranked for the file actually playing (same release group/source/cut stay in sync)
   const fileName = ready?.file?.name ?? "";
@@ -989,7 +948,6 @@ export function Player(p: Props) {
             <PlayerControls
               subShift={subShift}
               onSubShift={setSubShift}
-              onScrubAt={hlsUrl ? (t) => void warmer.current?.warm(t) : undefined}
               onSubPick={onSubPick}
               player={player}
               title={p.title}
@@ -1084,7 +1042,6 @@ export function Player(p: Props) {
             <Info size={14} className="shrink-0 text-amber-glow" /> {notice}
           </div>
         )}
-        {toast && <div className="absolute left-1/2 top-4 z-30 -translate-x-1/2 rounded-full border border-ember/40 bg-black/80 px-4 py-2 text-xs text-ember backdrop-blur-md">{toast}</div>}
 
         {(!ready || error) && (
           <div className="safe-t absolute inset-x-0 top-0 z-20 flex items-center justify-between p-[clamp(10px,2vw,22px)]">
