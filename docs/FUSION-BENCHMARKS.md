@@ -1,4 +1,6 @@
-# Fusion benchmarks and validation
+# Initial Fusion range-reader benchmarks (superseded)
+
+These observations describe the earlier native-remux architecture. They do not measure the new full Movi decoding path. See [current validation](FUSION-VALIDATION.md).
 
 Measured 7 December 2026 on an Apple M1, 8 GiB RAM, macOS 15.8.3, Node 26.14.0. Browser: installed Brave/Chromium, reported HeadlessChrome 158.0.0.0. Playwright uses a temporary profile, not the user's browsing profile. All media requests use local Vite servers. No VPS or production service was used.
 

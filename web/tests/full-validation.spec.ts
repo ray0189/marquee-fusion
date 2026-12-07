@@ -1,9 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { execFileSync } from "node:child_process";
 
 type Case = {
   id: string;
+  generated?: boolean;
+  forceSoftware?: boolean;
   url?: string;
   file?: string;
   video?: string;
@@ -48,7 +51,7 @@ test.afterAll(() => {
 });
 
 for (const media of [synthetic, ...realCases]) {
-  test(`full Movi decoding: ${media.id}`, async ({ page }) => {
+  test(`full Movi decoding: ${media.id}`, async ({ page, browser }) => {
     test.setTimeout(Math.max(90_000, (seconds + 65) * 1000));
     expect(Number.isFinite(seconds) && seconds >= 3 && seconds <= 7200).toBe(true);
     if (media.file) {
@@ -90,8 +93,28 @@ for (const media of [synthetic, ...realCases]) {
       policyRequests.push(path);
       return route.abort();
     });
-    const result = await page.evaluate(async ({ media, seconds }) => {
+    const processMemory: { wallMs: number; rssBytes: number }[] = [];
+    let memorySampling = false;
+    const browserCDP = await browser.newBrowserCDPSession();
+    const memoryStart = Date.now();
+    const memoryTimer = setInterval(async () => {
+      if (memorySampling || process.platform !== "darwin") return;
+      memorySampling = true;
+      try {
+        const info = await browserCDP.send("SystemInfo.getProcessInfo");
+        const ids = info.processInfo.map(process => process.id).filter(id => Number.isInteger(id) && id > 0);
+        const rss = execFileSync("ps", ["-o", "rss=", "-p", ids.join(",")], { encoding: "utf8" });
+        processMemory.push({ wallMs: Date.now() - memoryStart, rssBytes: rss.trim().split(/\s+/).reduce((sum, value) => sum + Number(value || 0) * 1024, 0) });
+      } catch { /* A process can exit between enumeration and sampling. */ }
+      finally { memorySampling = false; }
+    }, 1000);
+    let result;
+    try { result = await page.evaluate(async ({ media, seconds }) => {
       const { MoviSession } = await import("/src/lib/fusion/movi-session.ts");
+      if (media.forceSoftware) {
+        const { setPreferences } = await import("/src/lib/fusion/preferences.ts");
+        setPreferences({ softwareDecode: "always" });
+      }
       const src = media.file ? `${location.origin}/full-validation-media` : new URL(media.url!, location.origin).href;
       const started = performance.now();
       const session = await MoviSession.open(src, 0, "en");
@@ -122,9 +145,11 @@ for (const media of [synthetic, ...realCases]) {
           await new Promise(resolve => setTimeout(resolve, 1000));
           const position = player.getCurrentTime();
           const duration = player.getDuration();
+          const picture = player.getCurrentVideoFrame();
+          const pictureTime = picture instanceof VideoFrame ? picture.timestamp / 1e6 : null;
           const heap = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? null;
           samples.push({ wallSeconds: (performance.now() - wall) / 1000, position, decodedFrames, heapBytes: heap,
-            lastDecodedFramePts: lastFramePts, renderHealth: player.getRenderHealth(),
+            lastDecodedFramePts: lastFramePts, presentedPictureTime: pictureTime, pictureMinusAudioMasterMs: pictureTime === null ? null : (pictureTime - position) * 1000, renderHealth: player.getRenderHealth(),
             nativeStats: player.getStats(), sessionStats: session.stats() });
           // Short synthetic samples are looped by explicit seek, so sustained runtime stays meaningful.
           if (duration > 0 && position > duration - 2) { await player.seek(0); await player.play(); wraps++; }
@@ -143,15 +168,16 @@ for (const media of [synthetic, ...realCases]) {
         const presentedFrames = samples.reduce((sum, sample) => Math.max(sum, (sample as { renderHealth?: { framesPresented?: number } }).renderHealth?.framesPresented ?? 0), 0);
         const result = { firstFrameMs, decodedFrames, presentedFrames, elapsedWallSeconds: (performance.now() - wall) / 1000,
           position, target, seekMs, seekEvents, wraps, tracks, samples, errors, state: player.getState(),
-          sourceLocked: session.src === src, sourceBitrateMbps: player.requiredLinkBps() / 1e6 };
+          sourceLocked: session.src === src, transportLocked: player.getSource()?.getKey() === src, sourceBitrateMbps: player.requiredLinkBps() / 1e6 };
         return result;
       } finally { player.pause(); session.destroy(); session.destroy(); session.canvas.remove(); }
-    }, { media, seconds });
-    observations.push({ id: media.id, synthetic: media === synthetic, expected: { video: media.video, audio: media.audio,
-      subtitle: media.subtitle, minWidth: media.minWidth, minBitrateMbps: media.minBitrateMbps }, ...result });
+    }, { media, seconds }); } finally { clearInterval(memoryTimer); await browserCDP.detach(); }
+    observations.push({ id: media.id, synthetic: media === synthetic || !!media.generated, expected: { video: media.video, audio: media.audio,
+      subtitle: media.subtitle, minWidth: media.minWidth, minBitrateMbps: media.minBitrateMbps }, ...result, processMemory });
     expect(policyRequests).toEqual([]);
     expect(result.errors).toEqual([]);
     expect(result.sourceLocked).toBe(true);
+    expect(result.transportLocked).toBe(true);
     expect(result.presentedFrames).toBeGreaterThan(10);
     expect(result.state).not.toBe("seeking");
     expect(result.position).toBeGreaterThanOrEqual(result.target + .1);
@@ -159,6 +185,7 @@ for (const media of [synthetic, ...realCases]) {
     if (media.video) expect(result.tracks.some(track => track.type === "video" && track.codec.toLowerCase().includes(media.video!.toLowerCase()))).toBe(true);
     if (media.audio) expect(result.tracks.some(track => track.type === "audio" && track.codec.toLowerCase().includes(media.audio!.toLowerCase()))).toBe(true);
     if (media.subtitle) expect(result.tracks.some(track => track.type === "subtitle" && track.codec.toLowerCase().includes(media.subtitle!.toLowerCase()))).toBe(true);
+    if (media.forceSoftware) expect(result.samples.some(sample => String((sample as { nativeStats?: Record<string, unknown> }).nativeStats?.["Video Decoder"] ?? "").toLowerCase().includes("software"))).toBe(true);
     if (media.minBitrateMbps) {
       expect(result.sourceBitrateMbps, "Source size/duration must substantiate the high-bitrate classification").toBeGreaterThanOrEqual(media.minBitrateMbps);
     }

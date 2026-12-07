@@ -3,10 +3,8 @@ import type { EngineSession, EngineStats, FusionAudio, TrackInfo } from "./types
 import { getPreferences } from "./preferences";
 import { audioScore } from "./audio";
 import { FUSION_VERSION } from "./flags";
-import wasmUrl from "movi-player/movi.wasm?url";
 
 const sessions = new Map<string, MoviSession>();
-let wasm: Promise<Uint8Array> | undefined;
 export const findMoviSession = (url: string) => sessions.get(url);
 
 /** Movi owns the clock, demux/decode, audio scheduling and frame queues. No shadow native player. */
@@ -40,17 +38,11 @@ export class MoviSession implements EngineSession {
       const engine = await import("movi-player/player");
       signal?.throwIfAborted();
       const preferences = getPreferences();
-      wasm ??= fetch(wasmUrl).then(async response => {
-        if (!response.ok) throw new Error(`Movi decoder download failed (${response.status})`);
-        return new Uint8Array(await response.arrayBuffer());
-      }).catch(error => { wasm = undefined; throw error; });
-      const binary = await wasm;
-      signal?.throwIfAborted();
       const budget = preferences.buffering === "data-saver" ? 24 : preferences.buffering === "long" ? 64 : 40;
       const source = new engine.HttpSource(src, {}, budget);
       session.player = new engine.MoviPlayer({ sourceAdapter: source, canvas: session.canvas, renderer: "canvas",
         decoder: preferences.softwareDecode === "always" || preferences.hardwareAcceleration === "prefer-software" ? "software" : "auto",
-        cache: { type: "lru", maxSizeMB: budget }, wasmBinary: binary, enablePreviews: false });
+        cache: { type: "lru", maxSizeMB: budget }, enablePreviews: false });
       session.player.setAutoQuality(false);
       session.player.setBindAV(true);
       session.player.on("error", error => { if (!session.dead) session.onError(error); });

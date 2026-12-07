@@ -1,6 +1,6 @@
 # Marquee
 
-> **Marquee Fusion development** — see [docs/FUSION.md](docs/FUSION.md). No production deployment.
+> **Marquee Fusion test candidate** — full Movi decoding + Mediabunny. See [validation and known issues](docs/FUSION-VALIDATION.md) and [feature parity gaps](docs/FUSION-NEXT-PARITY.md). No production deployment has been performed.
 
 A private, invite-only streaming site for your [TorBox](https://torbox.app) account. Friends get a personal link
 instead of an account. They browse a Netflix-style catalogue (from TMDB), press play, and Marquee finds a cached
@@ -51,8 +51,8 @@ panel, inviting friends and putting it online with a Cloudflare Tunnel.
 ## Quick start (one machine)
 
 ```bash
-git clone https://github.com/ray0189/marquee.git
-cd marquee
+git clone --branch feature/marquee-fusion https://github.com/ray0189/marquee-fusion.git
+cd marquee-fusion
 docker compose up -d --build
 ```
 

@@ -82,6 +82,8 @@ const audioLabel = (a: AudioTrack, i: number) => a.title || a.name || (a.languag
 
 export function Player(p: Props) {
   const player = useRef<MediaPlayerInstance>(null);
+  const sourceGeneration = useRef(0);
+  const openingAbort = useRef<AbortController | null>(null);
   const directRef = useRef<PlayResult | null>(null); // the plain file URL, for casting while the browser remuxes
   const [ready, setReady] = useState<PlayResult | null>(null);
   const [status, setStatus] = useState("Finding the fastest route…");
@@ -232,6 +234,10 @@ export function Player(p: Props) {
     startedHash.current = p.hash;
     prevTitle.current = p.sourceTitle ?? null;
     startedFor.current = key;
+    const generation = ++sourceGeneration.current;
+    openingAbort.current?.abort();
+    const controller = new AbortController();
+    openingAbort.current = controller;
     t0.current = Date.now();
     setStartMs(null);
 
@@ -267,11 +273,13 @@ export function Player(p: Props) {
         } else if (restart?.stage === "direct" || restart?.stage === "remux") {
           setStatus(restart.fresh ? "Getting a fresh link…" : "Reconnecting…");
           const direct = restart.fresh || !directRes.current ? await refreshPlay({ ...args, mode: "direct" }) : directRes.current;
+          const previous = directRes.current;
+          if (restart && previous?.file && (!direct.file || previous.file.name !== direct.file.name || previous.file.size !== direct.file.size)) throw new Error("Refreshed link changed the selected file; playback was stopped.");
           directRes.current = direct;
           if (cancelled) return;
           if (restart.stage === "direct") res = { ...direct, mode: "direct" };
           else {
-            const plan = await planFile(direct, resumeAt.current, prefLang(), { forceRemux: true, engine: restart.engine });
+            const plan = await planFile(direct, resumeAt.current, prefLang(), { forceRemux: true, engine: restart.engine, signal: controller.signal });
             if (cancelled) {
               plan.session?.destroy();
               return;
@@ -281,10 +289,12 @@ export function Player(p: Props) {
         } else {
           setStatus("Preparing the stream…");
           const direct = await playReq("direct");
+          const previous = directRes.current;
+          if (restart && previous?.file && (!direct.file || previous.file.name !== direct.file.name || previous.file.size !== direct.file.size)) throw new Error("Refreshed link changed the selected file; playback was stopped.");
           directRes.current = direct;
           if (cancelled) return;
           setStatus(p.type === "tv" ? "Opening the episode…" : "Opening the film…");
-          const plan = await planFile(direct, resumeAt.current, prefLang());
+          const plan = await planFile(direct, resumeAt.current, prefLang(), { signal: controller.signal });
           if (cancelled) {
             plan.session?.destroy();
             return;
@@ -306,6 +316,8 @@ export function Player(p: Props) {
     })();
     return () => {
       cancelled = true;
+      controller.abort();
+      if (sourceGeneration.current === generation) sourceGeneration.current++;
       // Cancelled before it finished (the source list updated mid-start, or React re-ran the effect): let the next
       // run start again instead of returning early on "already started", which left "Preparing the stream…" up.
       if (!settled && startedFor.current === key) startedFor.current = null;
@@ -325,7 +337,11 @@ export function Player(p: Props) {
   // Something didn't work: step down one rung (direct -> browser remux -> TorBox transcode), keeping the position.
   const fallback = useCallback(
     async (from: Stage, reason = "", skipRemux = false) => {
-      console.warn("[marquee] falling back from", from, reason);
+      const generation = sourceGeneration.current;
+      const controller = new AbortController();
+      openingAbort.current?.abort();
+      openingAbort.current = controller;
+      console.warn("[marquee] retrying selected file from", from, reason);
       tried.current.add(from);
       resumeAt.current = Math.max(placeNow(), resumeAt.current > 5 && lastPos.current < 1 ? resumeAt.current : 0);
       resumed.current = false;
@@ -340,9 +356,10 @@ export function Player(p: Props) {
         if (from === "direct" && d && !skipRemux && !tried.current.has("remux") && remuxSupported()) {
           tried.current.add("remux");
           setStatus(reason === "reading every audio track" ? "Reading the file's audio tracks…" : "Direct playback didn't work. Repackaging in your browser…");
-          const plan = await planFile(d, resumeAt.current, prefLang(), { preferProxy: true, forceRemux: true });
+          const plan = await planFile(d, resumeAt.current, prefLang(), { preferProxy: true, forceRemux: true, signal: controller.signal });
+          if (generation !== sourceGeneration.current) { plan.session?.destroy(); return; }
           if (plan.stage === "remux") {
-            const res = await realise(d, plan, () => false);
+            const res = await realise(d, plan, () => generation !== sourceGeneration.current);
             if (res) return void setReady(res);
           }
           plan.session?.destroy();

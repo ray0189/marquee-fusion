@@ -4,7 +4,7 @@ import { MediaPlayer, MediaProvider, type MediaPlayerInstance } from "@vidstack/
 import { FusionProviderLoader } from "../src/lib/fusion/provider";
 import { MoviSession } from "../src/lib/fusion/movi-session";
 export async function mount() {
-  const session = await MoviSession.open(`${location.origin}/bench-media/720p.mp4`, 0, "en");
+  const session = await MoviSession.open(`${location.origin}/tests/fixtures/720p.mp4`, 0, "en");
   const host = document.createElement("div"); host.style.cssText = "position:relative;width:960px;height:540px"; document.body.append(host);
   let player: MediaPlayerInstance | null = null;
   const events: string[] = [];

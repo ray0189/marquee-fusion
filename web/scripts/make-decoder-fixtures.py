@@ -40,9 +40,9 @@ for codec, extension in [("dca", "dts"), ("truehd", "truehd")]:
     run("-i", str(out / "hevc-pq-video.mkv"), "-i", str(out / f"layout.{extension}"), "-i", str(out / "styled.ass"), "-i", str(out / "bitmap.sup"), "-map", "0:v", "-map", "1:a", "-map", "2:s", "-map", "3:s", "-c", "copy", "-metadata:s:a:0", "language=eng", "-metadata:s:s:0", "language=eng", "-metadata:s:s:1", "language=eng", str(out / f"hevc-{extension}-ass-pgs.mkv"))
 run("-f", "lavfi", "-i", "testsrc2=s=640x360:r=24:d=8", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=8", "-c:v", "libaom-av1", "-cpu-used", "8", "-row-mt", "1", "-threads", "2", "-crf", "40", "-c:a", "libopus", str(out / "av1-opus.mkv"))
 manifest = [
-    {"id": "generated-hevc-dts-ass-pgs", "file": str(out / "hevc-dts-ass-pgs.mkv"), "video": "hevc", "audio": "dts", "minWidth": 1280},
-    {"id": "generated-hevc-truehd-ass-pgs", "file": str(out / "hevc-truehd-ass-pgs.mkv"), "video": "hevc", "audio": "truehd", "minWidth": 1280},
-    {"id": "generated-av1-opus", "file": str(out / "av1-opus.mkv"), "video": "av1", "audio": "opus", "minWidth": 640},
+    {"generated": True, "id": "generated-hevc-dts-ass-pgs", "file": str(out / "hevc-dts-ass-pgs.mkv"), "video": "hevc", "audio": "dts", "minWidth": 1280},
+    {"generated": True, "id": "generated-hevc-truehd-ass-pgs", "file": str(out / "hevc-truehd-ass-pgs.mkv"), "video": "hevc", "audio": "truehd", "minWidth": 1280},
+    {"generated": True, "id": "generated-av1-opus", "forceSoftware": True, "file": str(out / "av1-opus.mkv"), "video": "av1", "audio": "opus", "minWidth": 640},
 ]
 (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 print("Generated regression fixtures and manifest:", out / "manifest.json")

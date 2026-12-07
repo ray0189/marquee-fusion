@@ -17,7 +17,7 @@ const BUFFER_MIN = 4;
 const BUFFER_MAX = 120;
 // Desktop 120 MB: Chrome caps buffered video at ~150 MB, and aiming at 140 MB hit that cap on 4K files
 // ("SourceBuffer is full", then a fall back to the TorBox transcode).
-const MEM_BUDGET = (/iPhone|iPad|Android/i.test(navigator.userAgent) ? 80 : 120) * 1024 * 1024;
+const MEM_BUDGET = (/iPhone|iPad|Android/i.test(typeof navigator === "undefined" ? "" : navigator.userAgent) ? 80 : 120) * 1024 * 1024;
 // Kept behind the playhead (for short rewinds): about 15 MB, 5-30 s depending on the bitrate. A flat 30 s was ~42 MB
 // of 4K, which with the data ahead went over Chrome's ~150 MB video cap: Chrome then evicted data itself, sometimes
 // just ahead of the playhead, and playback stalled on the hole.

@@ -30,7 +30,7 @@ Real-media tests require an explicit private manifest. Keep it outside tracked f
 
 Set `FUSION_REAL_MEDIA_MANIFEST` to that JSON file. `FUSION_SUSTAINED_SECONDS` accepts 3–7200 seconds per case. Local files are served with byte ranges without copying multi-gigabyte files into Git. Signed URLs, session cookies and invite links must never be committed, logged in benchmark JSON or placed in screenshots intended for distribution. Test reports redact URLs and omit source/path/token fields. Raw browser failure traces can still contain private data: review them before sharing.
 
-The harness records elapsed wall time, first observed presented frame (20 ms polling resolution, not physical scanout), selected-source identity, current position, decoded-frame events, presented-frame health, decoder/session statistics, seeks and JS heap snapshots where available. It rejects unexpected `/api/` requests, including transcode and source-replacement requests. Real-media tests are explicitly skipped without a supplied manifest; a skip is not a pass for the codec matrix.
+The harness records elapsed wall time, first observed presented frame (20 ms polling resolution, not physical scanout), selected-source identity, current position, decoded-frame events, presented-frame health, decoder/session statistics, seeks and JS heap snapshots where available. It rejects unexpected `/api/` requests, including transcode and source-replacement requests. On macOS it samples the sum of RSS for the isolated test browser processes enumerated by CDP; shared pages can be counted in multiple processes, so this is not unique physical memory. Test-only relay Node allocations and server memory are outside that browser-process sum. Internal picture PTS minus audio-master time is clock telemetry, not speaker/display loopback latency. Real-media tests are explicitly skipped without a supplied manifest; a skip is not a pass for the codec matrix.
 
 ## Required matrix and evidence
 
@@ -55,4 +55,33 @@ The harness records elapsed wall time, first observed presented frame (20 ms pol
 - FFmpeg metadata probing confirmed real media: HEVC Main10/PQ/BT.2020 3840×2160 at 65.886 Mbps with DTS-HD MA 5.1 and PGS; HEVC Main10/PQ/BT.2020 3840×2160 at 56.748 Mbps with TrueHD 7.1, SubRip and PGS; AV1 Main10/PQ/BT.2020 3840×2160 at 13.020 Mbps with Opus 5.1 and PGS. Probe success is not browser playback validation.
 - For local development against a production same-origin signed media relay, set `FUSION_REMOTE_RELAY=1`. This permits only the selected source's GET/HEAD requests through a test-only Playwright relay and adds CORS headers to its local response. It neither changes the server nor switches the file. It can affect network/memory observations, so relay-assisted results must be labeled and cannot establish production transport performance.
 - `scripts/make-decoder-fixtures.py` generates small HEVC PQ-tagged, DTS, stereo TrueHD, styled ASS, bitmap PGS and AV1 regression fixtures using an explicitly supplied FFmpeg binary. These are generated test patterns, not authentic HDR imagery; FFmpeg's TrueHD encoder supports only mono/stereo, so real 7.1 media remains necessary.
-- Full Movi tests must be run after the new session/provider integration builds. Test preparation is not test execution, and no real codec or sustained-playback pass is claimed here until results are recorded.
+- Full Movi real-media smoke checks passed on isolated Brave: 15 seconds each for the three real 4K files, followed by a far seek to approximately 60% of the film and observed resumed playback. Decoder errors: zero. This is short smoke coverage, not sustained or physical-sync validation. See the results below.
+
+## Observed real-media smoke results
+
+7 December 2026, Apple M1 / macOS 15.8.3, isolated Brave reporting Chromium 158. Test-only read-only relay enabled for selected production media GET/HEAD requests; no production history/admin/configuration requests were made.
+
+| File characteristics verified by FFmpeg | Presented frames during ~15s | First observed frame including open/probe | Far-seek to resumed playback | Outcome |
+| --- | ---: | ---: | ---: | --- |
+| 65.886 Mbps, 3840×2160 HEVC Main10, BT.2020/PQ, DTS-HD MA 5.1 (24-bit), PGS tracks | 344 | 5.83 s | 4.82 s | Playing; no decoder errors; original dimensions retained |
+| 56.748 Mbps, 3840×2160 HEVC Main10, BT.2020/PQ, TrueHD 7.1 (24-bit), SubRip/PGS tracks | 361 | 7.17 s | 4.06 s | Playing; no decoder errors; original dimensions retained |
+| 13.020 Mbps, 3840×2160 AV1 Main10, BT.2020/PQ, Opus 5.1, PGS tracks | 363 | 7.39 s | 2.09 s | Playing; no decoder errors; original dimensions retained |
+
+Raw sanitized [playback observations](benchmarks/full-movi-real-smoke.json) and [metadata probes](benchmarks/real-media-probes.json) contain no media URLs or invite credentials. First-frame observation uses 20 ms polling of presented-frame health. The seek test waits for the state to leave `seeking` and position to advance beyond the requested target; a clock jump alone is not counted.
+
+Movi reports WebCodecs video and FFmpeg software audio with an audio-master clock. Its “Hardware (WebCodecs)” diagnostic label alone does **not** prove hardware decode, particularly for AV1 on Apple M1. The metadata confirms PQ-tagged HDR sources; this test does **not** establish physical HDR display fidelity, correct speaker-channel mapping, styled ASS or visible PGS composition. Those require the matrix evidence above. Two-minute sustained TrueHD and AV1 runs are a separate check; do not infer them from these smoke results.
+
+## Sustained run observation and handoff
+
+A 120-second TrueHD 7.1 / HEVC Main10 4K run completed without decoder errors and resumed after a far seek in 3.92 seconds. It was **not consistently smooth**: 20 of 120 one-second snapshots reported buffering, 16 adjacent one-second intervals advanced by less than 250 ms, and media time reached approximately 99.4 seconds after the 120-second observation. The frame counter resets during renderer recovery, so its maximum of 1,497 is not a total frame count; summing positive increments across resets gives approximately 2,365 presented frames. Network delivery through the test relay was close to the source's required bitrate and can contribute to the stalls. These observations need further transport/buffering analysis; no resolution or source reduction was used.
+
+| Memory observation over this run | Initial | Peak | Final |
+| --- | ---: | ---: | ---: |
+| Browser-exposed JS heap | 79.9 MiB | 172.2 MiB | 114.9 MiB |
+| Sum of isolated browser process RSS | 587.3 MiB | 790.5 MiB | 372.5 MiB |
+
+The RSS sum includes the isolated browser process group and can double-count shared pages. It excludes the Node test relay and production server. Two minutes of fluctuating allocations do not establish an absence of long-term leaks. [Sanitized sustained observations](benchmarks/full-movi-sustained.json) retain the sample sequence.
+
+The subsequent sustained AV1 case did not complete: an in-development switch to Movi's slim bundle caused its WASM loader to receive HTML instead of the WASM binary during opening. The candidate was reverted to the tested full Movi player entry point, eliminating the separate WASM fetch and the slim-loader mismatch; a fresh local UI/clock/seek smoke check passed afterward. This does not negate the earlier successful real AV1 smoke run, but no new sustained AV1 result is claimed. No new long run was started after the user's instruction that full testing will be performed by them.
+
+The new harness can record current presented-frame PTS minus audio-master time in later runs; the completed sustained artifact predates that instrumentation. Existing “Audio Master” diagnostics are not physical A/V-sync measurements. Native Safari, physical HDR output, speaker downmix, visible styled ASS and PGS composition remain handoff checks. Generated regression fixture tooling is available, but generation and track probing alone are not rendering validation.
