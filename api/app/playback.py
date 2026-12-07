@@ -151,6 +151,7 @@ async def play(
     film: tuple[str, int | None] | None = None,
     device_id: int = 0,
     provider: str | None = None,
+    origin: str = "",
 ) -> dict:
     item, f = await locate(info_hash, season, episode, film, provider)
     hints = parse(_short(f["name"]), item["name"]).to_dict()
@@ -171,7 +172,7 @@ async def play(
         if await tb.embeds_secret(raw):
             from . import torbox as tbx
 
-            if safe := await tbx.keyless_link(raw):
+            if safe := await tbx.keyless_link(raw, origin):
                 # TorBox's CDN serves the file without the key: everyone streams direct, nothing secret leaves.
                 return {**base, "url": safe, "proxy": proxy, "mime": _mime(f["name"]), "direct": True}
             return {**base, "url": proxy, "proxy": proxy, "mime": _mime(f["name"]), "proxied": True}

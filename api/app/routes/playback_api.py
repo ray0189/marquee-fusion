@@ -332,7 +332,7 @@ async def refresh(body: RefreshReq, request: Request, link: LinkInfo = Depends(r
         raw = await registry.call(p, "refresh_url", item["id"], f["id"], None, flight=False)
         await redis.setex(keys[0], 480, raw)
     return await playback.play(h, body.season, body.episode, body.mode, ip, body.audio_index, body.subtitle_index,
-                               link.id, film, link.device_id, name)
+                               link.id, film, link.device_id, name, origin=request.headers.get("origin", ""))
 
 
 class RecoveredReq(BaseModel):

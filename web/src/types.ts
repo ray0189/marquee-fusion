@@ -95,6 +95,8 @@ export interface PlayResult {
   url: string;
   /** Same-origin copy of the file, for when the CDN can't be read cross-origin. */
   proxy?: string;
+  /** The URL the media bytes are actually read from (CDN or relay), for diagnostics. */
+  sourceUrl?: string;
   note?: string;
   mime: string;
   mode: "direct" | "hls" | "remux";

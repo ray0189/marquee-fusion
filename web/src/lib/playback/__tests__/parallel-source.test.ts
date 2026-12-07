@@ -115,3 +115,12 @@ describe("parallel read-ahead", () => {
     expect(pr.heldBytes).toBe(0);
   });
 });
+
+import { deliveryOf } from "../diagnostics";
+describe("delivery diagnostics", () => {
+  it("says whether media comes from the CDN or the relay, never showing the link", () => {
+    expect(deliveryOf("/api/media/abc.def")).toBe("Server relay (fallback)");
+    expect(deliveryOf("https://cdn.example/dl/1?exp=2")).toBe("Direct from provider CDN");
+    expect(deliveryOf(undefined)).toBeUndefined();
+  });
+});

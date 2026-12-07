@@ -209,6 +209,19 @@ async def put_quality(body: store.Quality):
     return body
 
 
+@router.get("/diagnostics/torbox-direct")
+async def torbox_direct_check():
+    """Can TorBox files stream straight to browsers without the account key? Uses the most recently played
+    TorBox file (play something first). Reports only the link's shape and the CDN's answer: never the link or key."""
+    keys = [k async for k in redis.scan_iter("dlraw:*")]
+    if not keys:
+        raise HTTPException(404, {"code": "NO_RECENT_PLAY", "message": "Play any TorBox film first, then run this check."})
+    raw = await redis.get(keys[-1])
+    # The site viewers play from (the admin panel runs on its own local port, so its origin would be wrong).
+    origin = await redis.get("tb:play_origin") or ""
+    return {**await torbox.probe_keyless(raw, origin), "checked_for_origin": origin or None}
+
+
 @router.get("/settings/indexers")
 async def get_indexers():
     return await store.indexers()

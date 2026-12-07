@@ -272,24 +272,63 @@ def strip_key(url: str, key: str) -> str | None:
     return None if key in out else out
 
 
-async def keyless_link(raw: str) -> str | None:
-    """A browser-safe CDN link: the same file with the account key removed, if TorBox's CDN serves it that way.
-    Checked with a 1-byte request; the answer is remembered for an hour so playback isn't slowed down."""
+async def probe_keyless(raw: str, origin: str = "") -> dict:
+    """Can a browser stream this TorBox CDN link with the account key removed? One 1-byte request from the server,
+    sent as the browser would (Range + Origin). The report holds no link, no key and no other parameter values."""
+    from urllib.parse import parse_qsl, urlsplit
+
     key = await store.torbox_key()
+    parts = urlsplit(raw)
+    report: dict = {
+        "host": parts.netloc,
+        "key_params": [k for k, v in parse_qsl(parts.query, keep_blank_values=True) if key and v == key],
+        "other_params": sorted({k for k, v in parse_qsl(parts.query, keep_blank_values=True) if not key or v != key}),
+        "key_in_path": bool(key) and key in parts.path,
+        "ok": False,
+    }
     stripped = strip_key(raw, key)
     if not stripped:
-        return None
+        report["reason"] = "the key is not a removable query parameter"
+        return report
+    headers = {"Range": "bytes=0-0", **({"Origin": origin} if origin else {})}
+    try:
+        r = await client().get(stripped, headers=headers, timeout=5, follow_redirects=True)
+    except Exception as e:  # noqa: BLE001
+        report["reason"] = f"request failed: {type(e).__name__}"
+        return report
+    acao = r.headers.get("access-control-allow-origin", "")
+    expose = r.headers.get("access-control-expose-headers", "").lower()
+    report.update(
+        status=r.status_code,
+        content_range_ok=r.headers.get("content-range", "").startswith("bytes 0-0/"),
+        redirects=len(r.history),
+        final_host=r.url.host,
+        key_in_redirects=bool(key) and (key in str(r.url) or any(key in str(h.url) for h in r.history)),
+        cors_allows_origin=acao == "*" or (bool(origin) and acao == origin),
+        cors_exposes_content_range="content-range" in expose or expose == "*",
+    )
+    if report["status"] != 206 or not report["content_range_ok"]:
+        report["reason"] = "TorBox does not serve the file without the key"
+    elif report["key_in_redirects"]:
+        report["reason"] = "TorBox redirects to a link that contains the key"
+    elif origin and not report["cors_allows_origin"]:
+        report["reason"] = "TorBox's CDN does not allow browser requests from this site (CORS)"
+    else:
+        report["ok"] = True
+        report["reason"] = "key-free direct streaming works"
+    return report
+
+
+async def keyless_link(raw: str, origin: str = "") -> str | None:
+    """A browser-safe CDN link: the same file with the account key removed, if TorBox's CDN serves it that way to a
+    browser on this site. A refusal is remembered for an hour so playback isn't slowed down by repeat checks."""
+    if origin:
+        await redis.setex("tb:play_origin", 30 * 86400, origin)
     if await redis.get("tb:keyless") == "no":
         return None
-    try:
-        r = await client().get(stripped, headers={"Range": "bytes=0-0"}, timeout=5, follow_redirects=True)
-        # A real file answer, not an error page: 206 for exactly byte 0, and no key anywhere along the redirects.
-        ok = (r.status_code == 206 and r.headers.get("content-range", "").startswith("bytes 0-0/")
-              and key not in str(r.url) and all(key not in str(h.url) for h in r.history))
-    except Exception:  # noqa: BLE001
-        ok = False
-    if not ok:
+    report = await probe_keyless(raw, origin)
+    if not report["ok"]:
         await redis.setex("tb:keyless", 3600, "no")
-        log.info("TorBox CDN needs the key in the link; files stay on the relay")
+        log.info("TorBox direct streaming unavailable (%s); files stay on the relay", report.get("reason"))
         return None
-    return stripped
+    return strip_key(raw, await store.torbox_key())

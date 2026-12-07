@@ -87,3 +87,34 @@ async def test_play_never_returns_a_link_with_the_key(monkeypatch):
     with mock_http(lambda req: httpx.Response(403)):
         res = await playback.play("a" * 40, None, None, "direct", "1.2.3.4", None, None, 1, None, 1, None)
     assert KEY not in str(res) and res["url"].startswith("/api/media/") and res.get("proxied")
+
+
+SITE = "https://watch.example"
+
+
+async def test_cors_refusal_keeps_the_relay():
+    ok_but_no_cors = httpx.Response(206, content=b"x", headers={"content-range": "bytes 0-0/1000"})
+    with mock_http(lambda req: ok_but_no_cors):
+        assert await keyless_link(f"https://cdn.example/dl/9?token={KEY}", SITE) is None
+
+
+async def test_cors_allowed_gives_direct_link_and_probe_sends_origin():
+    def handler(req: httpx.Request):
+        assert req.headers.get("origin") == SITE and req.headers.get("range") == "bytes=0-0"
+        return httpx.Response(206, content=b"x", headers={"content-range": "bytes 0-0/1000", "access-control-allow-origin": SITE,
+                                                         "access-control-expose-headers": "Content-Range, Content-Length"})
+
+    with mock_http(handler):
+        assert await keyless_link(f"https://cdn.example/dl/9?token={KEY}&exp=1", SITE) == "https://cdn.example/dl/9?exp=1"
+
+
+async def test_probe_report_never_contains_the_key_or_link():
+    from app.torbox import probe_keyless
+
+    resp = httpx.Response(206, content=b"x", headers={"content-range": "bytes 0-0/1000", "access-control-allow-origin": "*"})
+    with mock_http(lambda req: resp):
+        report = await probe_keyless(f"https://cdn.example/dl/9?token={KEY}&sig=abc123", SITE)
+    text = str(report)
+    assert KEY not in text and "abc123" not in text and "/dl/9" not in text
+    assert report["key_params"] == ["token"] and report["other_params"] == ["sig"] and report["ok"] is True
+    assert report["cors_allows_origin"] and not report["cors_exposes_content_range"]

@@ -20,12 +20,21 @@ export interface DiagInput {
   hints: { codec: string; audio: string[]; resolution: number; hdr: string[]; container: string } | null;
   file: { name: string; size: number } | null;
   provider: string;
+  /** Where the video and audio bytes come from (never the link itself). */
+  delivery?: string;
   startMs: number | null;
   recoveries: string[];
   snapshot?: { rebuffers: number | null; rebufferMs: number | null; heapMB: number | null } | null;
 }
 
 const NA = "not available";
+
+/** Media bytes straight from the provider's CDN, or through this server's relay (the fallback). */
+export function deliveryOf(src: string | undefined): string | undefined {
+  if (!src) return undefined;
+  if (/^\/(api\/media|api\/pmedia|pmedia)\//.test(src) || (typeof location !== "undefined" && src.startsWith(`${location.origin}/api/`))) return "Server relay (fallback)";
+  return "Direct from provider CDN";
+}
 const mb = (b: number) => `${(b / 1048576).toFixed(0)} MB`;
 
 export function bufferedAhead(v: HTMLVideoElement): number {
@@ -65,6 +74,7 @@ export function collect(i: DiagInput): DiagRow[] {
 
   add("Playback path", `${i.mode || "—"} · ${i.engineLabel || "—"}`);
   add("Provider", i.provider);
+  if (i.delivery) add("Delivery", i.delivery);
   const vcodec = i.session?.videoCodecString || st?.codec?.family || i.hints?.codec || "";
   const acur = i.session?.audios?.[i.session.audioIndex];
   // What reaches the speakers: the engine's downmixer reports its input layout once it runs (output is stereo).

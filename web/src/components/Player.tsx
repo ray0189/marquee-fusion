@@ -29,6 +29,7 @@ import { FusionProviderLoader } from "../lib/fusion/provider";
 import { PlayerControls, type AudioOption } from "./PlayerControls";
 import { videoMissing } from "../lib/fusion/video-presence";
 import { getPreferences } from "../lib/fusion/preferences";
+import { deliveryOf } from "../lib/playback/diagnostics";
 import type { AudioTrack, MediaType, PlayResult, Release, SubtitleTrack } from "../types";
 
 interface Props {
@@ -197,7 +198,7 @@ export function Player(p: Props) {
       directRef.current = direct;
       if (plan.stage === "direct") {
         tried.current.add("direct");
-        return { ...direct, mode: "direct", url: plan.src ?? direct.url, note: plan.note };
+        return { ...direct, mode: "direct", url: plan.src ?? direct.url, note: plan.note, sourceUrl: plan.src ?? direct.url };
       }
       if (plan.stage === "remux" && plan.session) {
         const session = plan.session;
@@ -211,7 +212,7 @@ export function Player(p: Props) {
         setRemuxAudios(session.audios.map((a) => ({ label: a.label, lang: a.lang, copy: a.copy })));
         setAudio(session.audioIndex);
         resumed.current = true; // the session starts at the right second by itself
-        return { ...direct, mode: "remux", url: session.url, mime: session.engine === "fusion" ? "video/fusion" : "video/mp4", note: plan.note };
+        return { ...direct, mode: "remux", url: session.url, mime: session.engine === "fusion" ? "video/fusion" : "video/mp4", note: plan.note, sourceUrl: plan.src };
       }
       throw new Error(plan.note || "Selected file cannot play on this device.");
     },
@@ -758,6 +759,7 @@ export function Player(p: Props) {
         hints: ready?.hints ?? null,
         file: ready?.file ?? null,
         provider: providerName,
+        delivery: deliveryOf(ready?.sourceUrl),
         startMs,
         recoveries: fixes.current,
         snapshot: (() => {

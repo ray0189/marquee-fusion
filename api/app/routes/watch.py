@@ -312,7 +312,7 @@ async def play(body: PlayReq, request: Request, link: LinkInfo = Depends(require
         # any viewer could make the server add or stream arbitrary torrents on the owner's account.
         raise HTTPException(403, {"code": "SOURCE_UNKNOWN", "message": "That source wasn't found for this title. Pick one from the list."})
     t1 = time.monotonic()
-    res = await playback.play(body.hash.lower(), body.season, body.episode, body.mode, client_ip(request), body.audio_index, body.subtitle_index, link.id, film, link.device_id, body.provider)
+    res = await playback.play(body.hash.lower(), body.season, body.episode, body.mode, client_ip(request), body.audio_index, body.subtitle_index, link.id, film, link.device_id, body.provider, origin=request.headers.get("origin", ""))
     if (took := time.monotonic() - t0) > 1.5:
         log.warning("slow play link=%s hash=%s mode=%s total=%.1fs tmdb=%.1fs", link.id, body.hash[:12], body.mode, took, t1 - t0)
     now = time.time()
