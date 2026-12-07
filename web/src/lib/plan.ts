@@ -1,120 +1,22 @@
 import type { PlayResult } from "../types";
-import { canDirectPlay, containerNative, nativeAudio } from "./compat";
-import { device } from "./device";
-import { FusionSession, RemuxUnsupported, remuxSupported } from "./remux";
 import type { EngineSession } from "./fusion/types";
-
-/**
- * Decide HOW this device plays a file, from what is really inside it (not the release name):
- *
- *   direct  the browser plays the CDN file as-is (container, video and the audio track are all native here)
- *   remux   the browser repackages it live (video copied, audio copied or converted, any language switchable)
- *   unsupported  preserve the selection and ask the viewer to choose a compatible device/source
- */
-
-export type Stage = "direct" | "remux" | "unsupported";
-export interface Plan {
-  stage: Stage;
-  src?: string;
-  session?: EngineSession;
-  /** Short human reason, shown under the player. */
-  note: string;
-}
-
-const shortContainer = (mime: string) => (mime.includes("matroska") ? "mkv" : mime.includes("webm") ? "webm" : mime.includes("quicktime") ? "mov" : mime.includes("mp4") ? "mp4" : mime.includes("mp2t") ? "ts" : "");
-const upper = (c: string) => ({ eac3: "E-AC-3", ac3: "AC-3", dtshd: "DTS-HD", truehd: "TrueHD" }[c] ?? c.toUpperCase());
-
-async function openSession(sources: string[], startAt: number, lang: string, signal?: AbortSignal): Promise<EngineSession | null> {
-  for (const src of sources) {
-    signal?.throwIfAborted();
-    const controller = new AbortController();
-    const abort = () => controller.abort(signal?.reason);
-    signal?.addEventListener("abort", abort, { once: true });
-    const timeout = setTimeout(() => controller.abort(new Error("Media probe timed out")), 14000);
+import { getPreferences } from "./fusion/preferences";
+export type Stage = "direct" | "remux" | "hls" | "unsupported";
+export interface Plan { stage: Stage; src?: string; session?: EngineSession; note: string; }
+export interface PlanOpts { signal?: AbortSignal; preferProxy?: boolean; forceRemux?: boolean; engine?: "fusion" | "legacy"; }
+export async function planFile(result: PlayResult, startAt: number, lang: string, options: PlanOpts = {}): Promise<Plan> {
+  const candidates = [result.url, result.proxy].filter((url, index, all): url is string => !!url && all.indexOf(url) === index);
+  if (options.preferProxy) candidates.reverse();
+  let error: unknown;
+  for (const src of candidates) {
+    options.signal?.throwIfAborted();
     try {
-      return await FusionSession.open(src, startAt, lang, controller.signal);
-    } catch (e) {
-      if (e instanceof RemuxUnsupported) throw e;
-      // Retry only the alternate route to this same file, after disposal of the failed session.
-    } finally {
-      clearTimeout(timeout);
-      signal?.removeEventListener("abort", abort);
-    }
+      const session = (options.engine ?? getPreferences().engine) === "legacy"
+        ? await (await import("./remux")).FusionSession.open(src, startAt, lang, options.signal)
+        : await (await import("./fusion/movi-session")).MoviSession.open(src, startAt, lang, options.signal);
+      return { stage: "remux", src, session, note: "Original file locked · on-device playback" };
+    } catch (failure) { error = failure; }
   }
-  return null;
-}
-
-export interface PlanOpts {
-  signal?: AbortSignal;
-  /** Try the same-origin proxy before the CDN (used after the CDN failed). */
-  preferProxy?: boolean;
-  /** Skip "play as-is": it already failed at runtime. */
-  forceRemux?: boolean;
-}
-
-function obviouslyDirect(h: PlayResult["hints"], dv: ReturnType<typeof device>): boolean {
-  if (!["mp4", "m4v", "mov"].includes(h.container)) return false;
-  if (!(h.codec === "avc" || (h.codec === "hevc" && dv.hevc))) return false;
-  if (h.hdr.length) return false;
-  const audio = h.audio.filter((a) => a !== "atmos");
-  return audio.length === 0 || (audio.length === 1 && audio[0] === "aac");
-}
-
-export async function planFile(res: PlayResult, startAt: number, lang: string, opts: PlanOpts = {}): Promise<Plan> {
-  const { preferProxy = false } = opts;
-  // Prefer the native decoder through MSE on browsers that support this remux path.
-  const dv = device();
-  // Not on Safari: it plays MP4/HEVC natively and buffers well, and forcing it through MediaSource broke playback.
-  const forceRemux = opts.forceRemux || (remuxSupported() && dv.browser !== "safari");
-  const hints = res.hints;
-  if (hints.hdr.includes("DV") && dv.browser !== "safari") return { stage: "unsupported", note: "Dolby Vision isn't supported on this device, original quality was preserved; choose a compatible device" };
-
-  // Fast path: a file whose name says it plays natively here (MP4 + H.264/HEVC-with-decoder, AAC or unnamed
-  // audio, one track) starts at once. Reading the file first cost seconds (a 7.7 MB index through the tunnel)
-  // only to conclude "direct". If the guess is wrong (silent audio, or an error) the player falls back to the
-  // remux at the same second.
-  if (!forceRemux && !preferProxy && obviouslyDirect(hints, dv)) return { stage: "direct", src: res.url, note: "" };
-
-  const urls = [res.url, res.proxy].filter((u, i, a): u is string => !!u && a.indexOf(u) === i);
-  const sources = preferProxy ? [...urls].reverse() : urls;
-
-  if (!remuxSupported()) {
-    const v = canDirectPlay(hints);
-    return v.ok ? { stage: "direct", src: res.url, note: "" } : { stage: "unsupported", note: `${v.reason ?? "Not playable here"}, original quality was preserved; choose a compatible device` };
-  }
-
-  let session: EngineSession | null = null;
-  try {
-    session = await openSession(sources, startAt, lang, opts.signal);
-  } catch (e) {
-    return { stage: "unsupported", note: `${(e as Error).message}, original quality was preserved; choose a compatible device` };
-  }
-  if (!session) {
-    const v = canDirectPlay(hints);
-    return v.ok ? { stage: "direct", src: res.url, note: "" } : { stage: "unsupported", note: "This file couldn't be read in the browser, original quality was preserved; choose a compatible device" };
-  }
-
-  const cont = shortContainer(session.container);
-  const aud = session.allAudio;
-  const directOk =
-    !forceRemux &&
-    containerNative(cont) &&
-    (aud.length === 0 ||
-      (aud.length === 1
-        ? nativeAudio(aud[0].codec)
-        : dv.browser === "safari" && ["mp4", "mov"].includes(cont) && aud.every((a) => nativeAudio(a.codec))));
-  if (directOk) {
-    session.destroy();
-    return { stage: "direct", src: res.url, note: "" };
-  }
-
-  if (aud.length === 0 || session.audios.length > 0) {
-    const cur = session.audios[session.audioIndex];
-    const skipped = aud.filter((a) => !a.decodable).length;
-    const bits = [cur && !cur.copy ? `${upper(cur.codec)} audio converted for ${dv.label.split(" · ")[0]}` : "", skipped ? `${skipped} unsupported audio track${skipped > 1 ? "s" : ""} hidden` : ""].filter(Boolean);
-    return { stage: "remux", session, src: session.src, note: bits.join(" · ") };
-  }
-
-  session.destroy();
-  return { stage: "unsupported", note: `${aud.map((a) => upper(a.codec)).join(" / ")} audio can't play on ${dv.label.split(" · ")[0]}, original quality was preserved; choose a compatible device` };
+  options.signal?.throwIfAborted();
+  return { stage: "unsupported", note: `Cannot decode the selected file: ${error instanceof Error ? error.message : "unavailable"}. Source and quality preserved.` };
 }

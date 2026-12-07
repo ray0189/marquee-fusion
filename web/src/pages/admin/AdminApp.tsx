@@ -1,16 +1,29 @@
-import { Activity, Copy, KeyRound, Link2, LogOut, RefreshCw, Rss, SlidersHorizontal, Trash2 } from "lucide-react";
+import { Activity, ArrowRightLeft, Cloud, Copy, DatabaseBackup, Gauge as GaugeIcon, KeyRound, Link2, LogOut, RefreshCw, Server, Rss, Settings2, SlidersHorizontal, Trash2 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { ApiError, admin, adminSend, adminToken, post } from "../../api";
 import { Wordmark } from "../../components/Logo";
+import AdvancedTab from "./AdvancedTab";
+import BackupTab from "./BackupTab";
+import CloudflareTab from "./CloudflareTab";
+import MigrationTab from "./MigrationTab";
+import MonitorTab from "./MonitorTab";
+import ProvidersTab from "./ProvidersTab";
+import { usePoll } from "./usePoll";
 
-type Tab = "overview" | "links" | "sources" | "quality" | "keys";
+type Tab = "overview" | "links" | "sources" | "quality" | "keys" | "advanced" | "monitor" | "cloudflare" | "providers" | "backup" | "migration";
 const TABS: { id: Tab; label: string; icon: typeof Activity }[] = [
   { id: "overview", label: "Overview", icon: Activity },
   { id: "links", label: "Invite links", icon: Link2 },
   { id: "sources", label: "Sources", icon: Rss },
   { id: "quality", label: "Quality", icon: SlidersHorizontal },
   { id: "keys", label: "Keys", icon: KeyRound },
+  { id: "providers", label: "Providers", icon: Server },
+  { id: "advanced", label: "Advanced", icon: Settings2 },
+  { id: "monitor", label: "Monitor", icon: GaugeIcon },
+  { id: "cloudflare", label: "Cloudflare", icon: Cloud },
+  { id: "backup", label: "Backup & Restore", icon: DatabaseBackup },
+  { id: "migration", label: "Migration", icon: ArrowRightLeft },
 ];
 
 interface Status {
@@ -107,11 +120,7 @@ function Overview() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const load = useCallback(() => admin<Status>("/status").then(setS).catch((e) => setErr(e.message)), []);
-  useEffect(() => {
-    load();
-    const t = setInterval(load, 3000);
-    return () => clearInterval(t);
-  }, [load]);
+  usePoll(load, 10000); // was every 3 s, even in a hidden tab
 
   if (!s) return <div className="text-bone-mute">{err || "Loading…"}</div>;
   const tb = s.torbox;
@@ -706,6 +715,12 @@ export default function AdminApp() {
         {tab === "sources" && <Sources />}
         {tab === "quality" && <QualityTab />}
         {tab === "keys" && <Keys />}
+        {tab === "advanced" && <AdvancedTab />}
+        {tab === "monitor" && <MonitorTab />}
+        {tab === "cloudflare" && <CloudflareTab />}
+        {tab === "providers" && <ProvidersTab />}
+        {tab === "backup" && <BackupTab />}
+        {tab === "migration" && <MigrationTab />}
       </main>
     </div>
   );

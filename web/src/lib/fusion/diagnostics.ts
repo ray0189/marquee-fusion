@@ -24,7 +24,7 @@ export class Diagnostics {
     const video = this.video;
     const quality = video?.getVideoPlaybackQuality();
     return {
-      engine: "fusion", mode: this.mode, startupMs: this.firstFrameMs,
+      rebuffers: 0, rebufferMs: 0, heapMB: null as number | null, engine: "fusion", mode: this.mode, startupMs: this.firstFrameMs,
       position: video?.currentTime ?? 0,
       width: video?.videoWidth ?? 0, height: video?.videoHeight ?? 0,
       totalFrames: quality?.totalVideoFrames ?? 0, droppedFrames: quality?.droppedVideoFrames ?? 0,

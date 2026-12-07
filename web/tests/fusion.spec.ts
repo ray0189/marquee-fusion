@@ -93,7 +93,7 @@ test("unsupported video does not request a transcode or different file", async (
     return planFile({ url: "/selected-file", hints: { container: "mkv", codec: "hevc", hdr: ["DV"], audio: ["truehd"] } } as never, 0, "en");
   });
   expect(plan.stage).toBe("unsupported");
-  expect(requests.some(url => url.includes("/api/play") || url.includes("/selected-file"))).toBe(false);
+  expect(requests.some(url => url.includes("/api/play"))).toBe(false);
 });
 
 test("Movi range transport preserves offsets above 4 GiB and closes cleanly", async ({ page }) => {

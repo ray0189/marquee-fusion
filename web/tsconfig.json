@@ -25,6 +25,9 @@
       ],
       "@mediabunny/*": [
         "./node_modules/@mediabunny/*"
+      ],
+      "@marquee/fusion/*": [
+        "./src/lib/fusion/*"
       ]
     }
   },

@@ -38,11 +38,11 @@ export function warmRemux() {
   // here made every play on Chrome/Firefox download it while competing with the first video bytes.
 }
 
-const OUT_CPS = { flac: "flac" } as const;
+const OUT_CPS = { aac: "mp4a.40.2", flac: "flac" } as const;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class FusionSession {
-  readonly engine = "fusion" as const;
+  readonly engine = "legacy" as const;
   readonly url: string;
   duration = 0;
   /** What the file really contains (not what the release name says). */
