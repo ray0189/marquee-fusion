@@ -3,18 +3,16 @@ import "@vidstack/react/player/styles/default/theme.css";
 import { AlertTriangle, ArrowLeft, Loader2, SkipForward, VolumeX, X, Zap } from "lucide-react";
 import type { AudioTrack as VAudioTrack } from "@vidstack/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError, img, post, sessionHeaders, withSession } from "../api";
-import { isSafari, playPath } from "../lib/compat";
+import { api, img, post, sessionHeaders, withSession } from "../api";
+import { isSafari } from "../lib/compat";
 import { device } from "../lib/device";
 import { epLabel, fmtSize } from "../lib/format";
 import { boostOn, boostState, wakeBoost } from "../lib/boost";
 import { HlsWarmer } from "../lib/hlsWarm";
 import { planFile, type Plan, type Stage } from "../lib/plan";
 import { audioScore, remuxSupported, warmRemux } from "../lib/remux";
-import { diagnostics, installDiagnostics } from "@marquee/mme/diagnostics";
-import type { EngineSession } from "@marquee/mme/types";
-import { MME_VERSION, mmeEnabled } from "@marquee/mme/flags";
-import { useMmeSubtitle } from "../lib/useMmeSubtitle";
+import { diagnostics, installDiagnostics } from "../lib/fusion/diagnostics";
+import type { EngineSession } from "../lib/fusion/types";
 import { PlayerControls, type AudioOption } from "./PlayerControls";
 import type { AudioTrack, MediaType, PlayResult, Release, SubtitleTrack } from "../types";
 
@@ -113,7 +111,7 @@ export function Player(p: Props) {
 
   const fail = useCallback(
     (e: unknown) => {
-      const msg = e instanceof ApiError ? e.message : "Playback failed. Try another source.";
+      const msg = e instanceof Error ? e.message : "Playback failed. Try another source.";
       setError(msg);
       p.onFail(msg);
     },
@@ -143,9 +141,7 @@ export function Player(p: Props) {
         resumed.current = true; // the session starts at the right second by itself
         return { ...direct, mode: "remux", url: session.url, mime: "video/mp4", note: plan.note };
       }
-      tried.current.add("hls");
-      setStatus("Preparing a stream your device can play…");
-      return { ...(await playReq("hls")), note: plan.note };
+      throw new Error(plan.note || "This file cannot play at original quality on this device.");
     },
     [playReq],
   );
@@ -181,12 +177,7 @@ export function Player(p: Props) {
       try {
         dropRemux();
         let res: PlayResult | null;
-        if (p.release && !remuxSupported() && playPath(p.release) === "hls") {
-          // Old browser that can neither play nor repackage this file: straight to the transcode.
-          setStatus("Preparing a transcoded stream…");
-          tried.current.add("hls");
-          res = await playReq("hls");
-        } else {
+        {
           setStatus("Preparing the stream…");
           const direct = await playReq("direct");
           directRes.current = direct;
@@ -249,14 +240,9 @@ export function Player(p: Props) {
           }
           plan.session?.destroy();
         }
-        if (!tried.current.has("hls")) {
-          tried.current.add("hls");
-          setStatus("Switching to a transcoded stream…");
-          const res = await playReq("hls", audio);
-          return void setReady({ ...res, note: `${from === "remux" ? "Browser remux" : "Direct play"} stopped${reason ? ` (${reason.slice(0, 120)})` : ""}, so TorBox converts it` });
-        }
-        setError("This file won't play on this device, even transcoded. Try another source.");
-        p.onFail("Playback failed");
+        const message = `Playback stopped${reason ? `: ${reason}` : "."} Original file and quality preserved. Choose another source or device manually.`;
+        setError(message);
+        p.onFail(message);
       } catch (e) {
         fail(e);
       }
@@ -315,23 +301,8 @@ export function Player(p: Props) {
       pl.audioTracks[index].selected = true; // instant
       return;
     }
-    const at = pl?.currentTime || resumeAt.current;
-    const was = audio;
-    setAudio(index);
-    setSwitching("Switching audio. TorBox is preparing it, the film keeps playing meanwhile…");
-    try {
-      const res = await playReq("hls", index);
-      resumeAt.current = Math.max(0, (player.current?.currentTime ?? at) - 1);
-      resumed.current = false;
-      tried.current.add("hls");
-      setReady(res);
-    } catch (e) {
-      setAudio(was);
-      setToast(e instanceof ApiError ? e.message : "Couldn't switch audio.");
-      setTimeout(() => setToast(null), 5000);
-    } finally {
-      setSwitching(null);
-    }
+    setToast("This audio track cannot be switched without transcoding. Original quality preserved.");
+    setTimeout(() => setToast(null), 5000);
   };
 
   // Use the viewer's usual language automatically (once per source) when it exists and isn't already selected.
@@ -389,9 +360,6 @@ export function Player(p: Props) {
     };
   }, [save]);
 
-  // MME: the picked subtitle track, once shifted, is fetched once and retimed on the device (null = server copy).
-  const localSub = useMmeSubtitle(subs.find((s) => s.label === subPick) ?? null, subShift, withSession);
-
   const bg = img(p.backdrop, "w780");
   const audios = ready?.audios ?? [];
   // One audio list for the panel, whichever method is playing.
@@ -407,21 +375,7 @@ export function Player(p: Props) {
     : ready.mode === "hls"
     ? audios.map((a, i) => ({ value: a.index ?? i, label: audioLabel(a, i), selected: (audio ?? audios[0]?.index ?? 0) === (a.index ?? i) }))
     : [];
-  // Which engine is really playing (confirms MME vs the legacy remux).
-  const eng = remux.current;
-  const engineLabel = !ready
-    ? ""
-    : ready.mode === "remux" && eng?.engine === "mme"
-    ? (() => {
-        const st = eng.stats?.();
-        const path = st?.backend === "libav" ? `FFmpeg${st.transcode ? `, ${st.transcode.from} → H.264` : ""}` : "fast path";
-        return `MME ${MME_VERSION} (${path})`;
-      })()
-    : ready.mode === "remux"
-    ? `Legacy remux${mmeEnabled() ? " (MME couldn't start)" : ""}`
-    : ready.mode === "direct"
-    ? "Direct play (browser)"
-    : "TorBox transcode (HLS)";
+  const engineLabel = !ready ? "" : ready.mode === "remux" ? "Marquee Fusion" : "Direct play (browser)";
   const methodLabel = ready ? (ready.mode === "direct" ? "Direct play" : ready.mode === "remux" ? "Browser remux" : "Transcoded by TorBox") : "";
 
   return (
@@ -583,7 +537,7 @@ export function Player(p: Props) {
           >
             <MediaProvider>
               {subs.map((s) => {
-                const src = localSub?.id === s.id ? localSub.url : withSession(subShift ? `${s.url}&shift=${subShift}` : s.url);
+                const src = withSession(subShift ? `${s.url}&shift=${subShift}` : s.url);
                 return <Track key={`${s.id}:${src}`} src={src} kind="subtitles" label={s.label} lang={s.lang} default={s.label === subPick} />;
               })}
             </MediaProvider>

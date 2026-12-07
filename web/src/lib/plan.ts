@@ -1,10 +1,8 @@
 import type { PlayResult } from "../types";
 import { canDirectPlay, containerNative, nativeAudio } from "./compat";
 import { device } from "./device";
-import { RemuxSession, RemuxUnsupported, remuxSupported } from "./remux";
-import { mmeEnabled } from "@marquee/mme/flags";
-import { MmeUnsupported } from "@marquee/mme/errors";
-import type { EngineSession } from "@marquee/mme/types";
+import { FusionSession, RemuxUnsupported, remuxSupported } from "./remux";
+import type { EngineSession } from "./fusion/types";
 
 /**
  * Decide HOW this device plays a file, from what is really inside it (not the release name):
@@ -14,7 +12,7 @@ import type { EngineSession } from "@marquee/mme/types";
  *   hls     TorBox transcodes it (last resort: Dolby Vision on non-Apple, video the device cannot decode, unreadable files)
  */
 
-export type Stage = "direct" | "remux" | "hls";
+export type Stage = "direct" | "remux" | "unsupported";
 export interface Plan {
   stage: Stage;
   src?: string;
@@ -26,33 +24,17 @@ export interface Plan {
 const shortContainer = (mime: string) => (mime.includes("matroska") ? "mkv" : mime.includes("webm") ? "webm" : mime.includes("quicktime") ? "mov" : mime.includes("mp4") ? "mp4" : mime.includes("mp2t") ? "ts" : "");
 const upper = (c: string) => ({ eac3: "E-AC-3", ac3: "AC-3", dtshd: "DTS-HD", truehd: "TrueHD" }[c] ?? c.toUpperCase());
 
-/** The experimental engine (MME) when it's switched on, falling back to the legacy remux on the same URL if the
- *  engine itself can't start (no WASM, worker blocked). A file the engine can't play fails the same way in both. */
-async function openEngine(src: string, startAt: number, lang: string): Promise<EngineSession> {
-  if (mmeEnabled()) {
-    try {
-      const { MmeSession } = await import("@marquee/mme/session");
-      return await MmeSession.open(src, startAt, lang);
-    } catch (e) {
-      if (e instanceof MmeUnsupported) throw new RemuxUnsupported(e.message); // the file, not the engine
-      if (e instanceof RemuxUnsupported) throw e;
-      console.warn("[mme] engine unavailable, using the legacy remux", e);
-    }
-  }
-  return RemuxSession.open(src, startAt, lang);
-}
-
 async function openSession(sources: string[], startAt: number, lang: string): Promise<EngineSession | null> {
   for (const src of sources) {
-    const opening = openEngine(src, startAt, lang);
-    const late = new Promise<null>((r) => setTimeout(() => r(null), 14000));
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(new Error("Media probe timed out")), 14000);
     try {
-      const s = await Promise.race([opening, late]);
-      if (s) return s;
-      opening.then((x) => x.destroy()).catch(() => undefined); // answered after the deadline: discard
+      return await FusionSession.open(src, startAt, lang, controller.signal);
     } catch (e) {
-      if (e instanceof RemuxUnsupported) throw e; // the file itself is the problem, another URL won't help
-      // network or CORS trouble on this URL: try the same-origin proxy next
+      if (e instanceof RemuxUnsupported) throw e;
+      // Retry only the alternate route to this same file, after disposal of the failed session.
+    } finally {
+      clearTimeout(timeout);
     }
   }
   return null;
@@ -81,7 +63,7 @@ export async function planFile(res: PlayResult, startAt: number, lang: string, o
   // Not on Safari: it plays MP4/HEVC natively and buffers well, and forcing it through MediaSource broke playback.
   const forceRemux = opts.forceRemux || (remuxSupported() && dv.browser !== "safari");
   const hints = res.hints;
-  if (hints.hdr.includes("DV") && dv.browser !== "safari") return { stage: "hls", note: "Dolby Vision isn't supported on this device, so TorBox converts it" };
+  if (hints.hdr.includes("DV") && dv.browser !== "safari") return { stage: "unsupported", note: "Dolby Vision isn't supported on this device, original quality was preserved; choose a compatible device" };
 
   // Fast path: a file whose name says it plays natively here (MP4 + H.264/HEVC-with-decoder, AAC or unnamed
   // audio, one track) starts at once. Reading the file first cost seconds (a 7.7 MB index through the tunnel)
@@ -94,18 +76,18 @@ export async function planFile(res: PlayResult, startAt: number, lang: string, o
 
   if (!remuxSupported()) {
     const v = canDirectPlay(hints);
-    return v.ok ? { stage: "direct", src: res.url, note: "" } : { stage: "hls", note: `${v.reason ?? "Not playable here"}, so TorBox converts it` };
+    return v.ok ? { stage: "direct", src: res.url, note: "" } : { stage: "unsupported", note: `${v.reason ?? "Not playable here"}, original quality was preserved; choose a compatible device` };
   }
 
   let session: EngineSession | null = null;
   try {
     session = await openSession(sources, startAt, lang);
   } catch (e) {
-    return { stage: "hls", note: `${(e as Error).message}, so TorBox converts it` };
+    return { stage: "unsupported", note: `${(e as Error).message}, original quality was preserved; choose a compatible device` };
   }
   if (!session) {
     const v = canDirectPlay(hints);
-    return v.ok ? { stage: "direct", src: res.url, note: "" } : { stage: "hls", note: "This file couldn't be read in the browser, so TorBox converts it" };
+    return v.ok ? { stage: "direct", src: res.url, note: "" } : { stage: "unsupported", note: "This file couldn't be read in the browser, original quality was preserved; choose a compatible device" };
   }
 
   const cont = shortContainer(session.container);
@@ -130,5 +112,5 @@ export async function planFile(res: PlayResult, startAt: number, lang: string, o
   }
 
   session.destroy();
-  return { stage: "hls", note: `${aud.map((a) => upper(a.codec)).join(" / ")} audio can't play on ${dv.label.split(" · ")[0]}, so TorBox converts it` };
+  return { stage: "unsupported", note: `${aud.map((a) => upper(a.codec)).join(" / ")} audio can't play on ${dv.label.split(" · ")[0]}, original quality was preserved; choose a compatible device` };
 }

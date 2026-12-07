@@ -10,9 +10,6 @@
 .env
 .git
 backups
-mme/core/target
-mme/sdk/dist
-mme/sdk/node_modules
 web/bench-media
 web/dist
 web/node_modules

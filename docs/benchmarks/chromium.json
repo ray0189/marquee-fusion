@@ -1,0 +1,70 @@
+{
+  "date": "2026-12-07T00:46:58.330Z",
+  "fixture": "12s synthetic H.264/AAC, 24fps, flat background and moving rectangle; not representative HDR or remux bitrate",
+  "results": [
+    {
+      "browserName": "chromium",
+      "file": "720p.mp4",
+      "engine": "native",
+      "startupMs": 432.5,
+      "seekMs": 8.5,
+      "position": 9.142955,
+      "width": 1280,
+      "height": 720,
+      "totalFrames": 83,
+      "droppedFrames": 0,
+      "appendedBytes": null,
+      "heapBytes": 8615265,
+      "errors": [],
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+    },
+    {
+      "browserName": "chromium",
+      "file": "720p.mp4",
+      "engine": "fusion",
+      "startupMs": 90.90000000037253,
+      "seekMs": 6.5,
+      "position": 9.13159,
+      "width": 1280,
+      "height": 720,
+      "totalFrames": 83,
+      "droppedFrames": 0,
+      "appendedBytes": 173967,
+      "heapBytes": 17135345,
+      "errors": [],
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+    },
+    {
+      "browserName": "chromium",
+      "file": "4k.mkv",
+      "engine": "native",
+      "startupMs": 79.59999999962747,
+      "seekMs": 29.200000001117587,
+      "position": 9.139964,
+      "width": 3840,
+      "height": 2160,
+      "totalFrames": 83,
+      "droppedFrames": 0,
+      "appendedBytes": null,
+      "heapBytes": 8612137,
+      "errors": [],
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+    },
+    {
+      "browserName": "chromium",
+      "file": "4k.mkv",
+      "engine": "fusion",
+      "startupMs": 91.19999999925494,
+      "seekMs": 12.800000000745058,
+      "position": 9.130723,
+      "width": 3840,
+      "height": 2160,
+      "totalFrames": 82,
+      "droppedFrames": 0,
+      "appendedBytes": 279442,
+      "heapBytes": 16866164,
+      "errors": [],
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+    }
+  ]
+}

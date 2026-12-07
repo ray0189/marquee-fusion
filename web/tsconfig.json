@@ -20,12 +20,6 @@
       "vite/client"
     ],
     "paths": {
-      "@marquee/mme": [
-        "../mme/sdk/src/index.ts"
-      ],
-      "@marquee/mme/*": [
-        "../mme/sdk/src/*"
-      ],
       "mediabunny": [
         "./node_modules/mediabunny"
       ],

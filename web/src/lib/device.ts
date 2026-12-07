@@ -38,9 +38,9 @@ const mseOk = (type: string): boolean => {
   return !!M && M.isTypeSupported(type);
 };
 
-// Shared with the MME SDK (one copy).
-import { msConstructor } from "@marquee/mme/platform";
-export { isManagedMse, msConstructor } from "@marquee/mme/platform";
+// Shared browser media capability probes.
+import { msConstructor } from "./fusion/platform";
+export { isManagedMse, msConstructor } from "./fusion/platform";
 
 /** Can this browser play this exact codec string (video or audio) in MP4, by either route? */
 export const supports = (mime: string): boolean => can(mime) || mseOk(mime);

@@ -9,24 +9,24 @@
  */
 import type { Conversion, Input, InputAudioTrack } from "mediabunny";
 import { isManagedMse, msConstructor } from "./device";
-import { mmeEnabled } from "@marquee/mme/flags";
+import { createFusionSource } from "./fusion/source";
 
 export class RemuxUnsupported extends Error {}
 
-// Shared with the MME SDK (one copy): audio track scoring and the track types.
-export { audioScore } from "@marquee/mme/audio";
-import { audioScore } from "@marquee/mme/audio";
-import type { MmeAudio, TrackInfo } from "@marquee/mme/types";
+// Shared Fusion audio selection: audio track scoring and the track types.
+export { audioScore } from "./fusion/audio";
+import { audioScore } from "./fusion/audio";
+import type { FusionAudio, TrackInfo } from "./fusion/types";
 export type { TrackInfo };
-export type RemuxAudio = MmeAudio;
+export type RemuxAudio = FusionAudio;
 
 const COPY_OK = new Set(["aac", "mp3", "opus", "flac"]);
 // How far ahead to keep converted: as much as fits in a memory budget at this file's real bitrate, between
 // 1 and 10 minutes (about 5 minutes of a typical 1080p WEB file, about 1 minute of a 4K remux). Browsers cap
 // what a page may hold for MSE playback (~150 MB of video in Chrome), and phones less, so it's bytes that
 // matter, not seconds.
-const BUFFER_MIN = 60;
-const BUFFER_MAX = 600;
+const BUFFER_MIN = 4;
+const BUFFER_MAX = 120;
 // Desktop 120 MB: Chrome caps buffered video at ~150 MB, and aiming at 140 MB hit that cap on 4K files
 // ("SourceBuffer is full", then a fall back to the TorBox transcode).
 const MEM_BUDGET = (/iPhone|iPad|Android/i.test(navigator.userAgent) ? 80 : 120) * 1024 * 1024;
@@ -45,11 +45,6 @@ const msTypeOk = (t: string) => !!msConstructor()?.isTypeSupported(t);
 /** Start loading the conversion code before it's needed (called when the watch page opens). */
 export function warmRemux() {
   if (!remuxSupported()) return;
-  if (mmeEnabled()) {
-    // MME runs mediabunny in its own worker (this main-thread copy is only its fallback): start that worker now.
-    void import("@marquee/mme/workers").then((w) => w.prewarmWorker());
-    return;
-  }
   void import("mediabunny").catch(() => undefined);
   // The AC-3 decoder (~1.2 MB) is fetched in open() only when a file actually has AC-3 audio; preloading it
   // here made every play on Chrome/Firefox download it while competing with the first video bytes.
@@ -58,8 +53,8 @@ export function warmRemux() {
 const OUT_CPS = { aac: "mp4a.40.2", flac: "flac" } as const;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export class RemuxSession {
-  readonly engine = "legacy" as const;
+export class FusionSession {
+  readonly engine = "fusion" as const;
   readonly url: string;
   duration = 0;
   /** What the file really contains (not what the release name says). */
@@ -79,7 +74,12 @@ export class RemuxSession {
   private mb!: typeof import("mediabunny");
   private input!: Input;
   private tracks: InputAudioTrack[] = [];
-  private opening = false;
+  private transition: Promise<void> = Promise.resolve();
+  private serial(operation: () => Promise<void>): Promise<void> {
+    const next = this.transition.then(() => this.dead ? undefined : operation());
+    this.transition = next.catch(() => undefined);
+    return next;
+  }
   private pendingSeek: number | null = null;
   /** One lane (audio and video together) normally. Files with DTS/TrueHD audio get two lanes (video, audio), each
    *  with its own SourceBuffer, so the copied video never waits on audio converted on the device. */
@@ -94,14 +94,20 @@ export class RemuxSession {
   }
 
   /** Probe the file. Throws RemuxUnsupported when this browser can't play the video track without re-encoding. */
-  static async open(src: string, startAt: number, preferredLang: string): Promise<RemuxSession> {
+  static async open(src: string, startAt: number, preferredLang: string, signal?: AbortSignal): Promise<FusionSession> {
     if (!remuxSupported()) throw new RemuxUnsupported("No Media Source support");
-    const s = new RemuxSession(src, startAt);
+    const s = new FusionSession(src, startAt);
+    const abort = () => s.destroy();
+    signal?.addEventListener("abort", abort, { once: true });
     try {
+      signal?.throwIfAborted();
       await s.probe(preferredLang);
+      signal?.throwIfAborted();
     } catch (e) {
       s.destroy();
       throw e;
+    } finally {
+      signal?.removeEventListener("abort", abort);
     }
     return s;
   }
@@ -109,7 +115,7 @@ export class RemuxSession {
   private async probe(preferredLang: string) {
     const mb = (this.mb = await import("mediabunny"));
     this.input = new mb.Input({
-      source: new mb.UrlSource(this.src, { parallelism: 6, maxCacheSize: 160 * 1024 * 1024, getRetryDelay: (n) => (n < 3 ? 0.8 : null) }),
+      source: createFusionSource(mb, this.src),
       formats: mb.ALL_FORMATS,
     });
     const v = await this.input.getPrimaryVideoTrack();
@@ -157,14 +163,6 @@ export class RemuxSession {
   private encoder: RemuxAudio["out"] | undefined;
   private async pickEncoder(): Promise<RemuxAudio["out"]> {
     if (this.encoder !== undefined) return this.encoder;
-    const mb = this.mb;
-    const forced = (globalThis as { __mqEnc?: string }).__mqEnc;
-    if (forced === "flac") {
-      (await import("@mediabunny/flac-encoder")).registerFlacEncoder();
-      return (this.encoder = "flac");
-    }
-    const has = typeof AudioEncoder !== "undefined";
-    if (has && (await mb.canEncodeAudio("aac").catch(() => false)) && msTypeOk('audio/mp4; codecs="mp4a.40.2"')) return (this.encoder = "aac");
     if (msTypeOk('audio/mp4; codecs="flac"')) {
       (await import("@mediabunny/flac-encoder")).registerFlacEncoder();
       return (this.encoder = "flac");
@@ -176,7 +174,7 @@ export class RemuxSession {
   bind(video: HTMLVideoElement) {
     this.video = video;
     if (isManagedMse()) video.disableRemotePlayback = true; // required by ManagedMediaSource (iOS) unless an AirPlay source is given
-    const open = () => void this.begin(this.startAt).catch((e) => this.fail(e));
+    const open = () => void this.serial(() => this.begin(this.startAt)).catch((e) => this.fail(e));
     if (this.mse.readyState === "open") open();
     else this.mse.addEventListener("sourceopen", open, { once: true });
     video.addEventListener("seeking", this.onSeeking);
@@ -203,7 +201,7 @@ export class RemuxSession {
           const at = this.wantAt;
           this.wantAt = null;
           if (this.buffered(at)) continue; // a later conversion already covers it
-          await this.restart(at);
+          await this.serial(() => this.restart(at));
         }
       } catch (e) {
         this.fail(e);
@@ -240,12 +238,14 @@ export class RemuxSession {
   }
 
   async switchAudio(i: number) {
-    if (i === this.audioIndex || !this.audios[i]) return;
-    this.audioIndex = i;
-    const at = this.video?.currentTime ?? 0;
-    if (this.lanes[1]) await this.restartLane(this.lanes[1], at); // the picture keeps playing; only the sound restarts
-    else await this.restart(at);
-    this.onAudioSwitched();
+    await this.serial(async () => {
+      if (i === this.audioIndex || !this.audios[i]) return;
+      this.audioIndex = i;
+      const at = this.video?.currentTime ?? 0;
+      if (this.lanes[1]) await this.restartLane(this.lanes[1], at);
+      else await this.restart(at);
+      this.onAudioSwitched();
+    });
   }
 
   private async restart(at: number) {
@@ -299,9 +299,8 @@ export class RemuxSession {
   }
 
   private async begin(at: number) {
-    if (this.dead || this.opening) return;
-    this.opening = true;
-    try {
+    if (this.dead) return;
+    {
       this.gen++;
       const audio = this.audios[this.audioIndex];
       await this.ensureCps(audio);
@@ -322,8 +321,6 @@ export class RemuxSession {
       this.pendingSeek = start > 0.5 ? start : null;
       this.lastTrim = 0;
       for (const l of this.lanes) await this.startLane(l, start);
-    } finally {
-      this.opening = false;
     }
   }
 
@@ -353,10 +350,9 @@ export class RemuxSession {
           ? {}
           : {
               codec: audio!.out!,
-              ...(audio!.out === "flac" ? { sampleFormat: "s16" as const } : {}),
-              // Converted sound is always mixed down to stereo: Safari's encoder put 5.1 out of one speaker, and
-              // browser AAC encoders take at most 5.1 anyway. Stereo plays correctly everywhere.
-              numberOfChannels: 2,
+              ...(audio!.out === "flac" ? { sampleFormat: "s32" as const } : {}),
+              // Keep the source channel layout; unsupported layouts fail instead of silently downmixing.
+              numberOfChannels: audio!.channels,
             }
         : { discard: true };
     const conversion = await mb.Conversion.init({
@@ -454,8 +450,9 @@ export class RemuxSession {
   }
 
   private aheadTarget(l: Lane): number {
-    if (!l.rate) return BUFFER_MIN;
-    return Math.max(20, Math.min(BUFFER_MAX, Math.max(BUFFER_MIN, MEM_BUDGET / l.rate)) * l.squeeze);
+    const totalRate = this.lanes.reduce((sum, lane) => sum + lane.rate, 0);
+    if (!totalRate) return BUFFER_MIN;
+    return Math.max(2, Math.min(BUFFER_MAX, MEM_BUDGET / totalRate) * l.squeeze);
   }
 
   /** Convert in growing steps, pausing while enough is buffered ahead of the playhead. */
