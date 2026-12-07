@@ -102,3 +102,38 @@ test("lost canvas context pauses the same source and reports an actionable error
   expect(result.paused).toBe(true);
   expect(result.same).toBe(true);
 });
+
+
+test("replacing a Fusion provider keeps the player UI scope alive", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(String(error)));
+  await page.route("**/", route => route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" }));
+  await page.goto("/");
+  const result = await page.evaluate(async () => {
+    const { mount } = await import("/tests/provider-harness.tsx");
+    const harness = await mount();
+    const samples = [];
+    try {
+      for (let i = 0; i < 3; i++) {
+        const deadline = performance.now() + 10000;
+        while ((harness.session.metrics().frames ?? 0) < 10 && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
+        const player = harness.player!;
+        const provider = player.provider!;
+        const isolated = provider.scope !== player.scope;
+        await player.pause();
+        provider.setVolume(.4);
+        samples.push({ isolated, frames: harness.session.metrics().frames, volume: player.volume });
+        if (i < 2) await harness.replace();
+      }
+      return samples;
+    } finally { harness.destroy(); }
+  });
+  await page.waitForTimeout(200);
+  expect(errors).toEqual([]);
+  expect(result).toHaveLength(3);
+  for (const sample of result) {
+    expect(sample.isolated).toBe(true);
+    expect(sample.frames).toBeGreaterThan(5);
+    expect(sample.volume).toBe(.4);
+  }
+});

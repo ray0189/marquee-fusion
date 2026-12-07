@@ -1,0 +1,363 @@
+{
+  "date": "2026-12-07T03:46:24.236Z",
+  "scope": "Desktop M1 Brave viewer test; no physical iOS validation",
+  "deployedMarkersConfirmed": true,
+  "timingNotes": "Document startup is the first successful one-second poll after navigation; two initial overall wall timers included a failed menu lookup and are deliberately omitted. Session startup is first frame observed by Fusion, not calibrated display latency. Tests sample waiting state every five seconds; seek-related buffer transitions may increment upstream buffering counters.",
+  "cases": [
+    {
+      "case": "hevc-dts",
+      "fileGB": 83.55,
+      "hints": {
+        "resolution": 2160,
+        "source": "remux",
+        "codec": "hevc",
+        "hdr": [],
+        "audio": [
+          "dtshd",
+          "dts"
+        ],
+        "container": "mkv",
+        "flags": []
+      },
+      "documentFirstFramePollMs": 10497,
+      "sessionFirstFrameObservedMs": 4531,
+      "width": 3840,
+      "height": 2160,
+      "playbackSamples": 18,
+      "playbackSampleSpanSeconds": 85,
+      "positionAdvanceSeconds": 85,
+      "sampledWaiting": 0,
+      "heapMinMB": 85.8,
+      "heapMaxMB": 158.0,
+      "heapFinalMB": 131.0,
+      "seeks": [
+        {
+          "ok": true,
+          "ms": 5539,
+          "position": 91
+        },
+        {
+          "ok": true,
+          "ms": 3527,
+          "position": 21
+        },
+        {
+          "ok": true,
+          "ms": 4047,
+          "position": 601
+        }
+      ],
+      "sourceLocked": true,
+      "plays": [
+        {
+          "mode": "direct",
+          "same": true
+        },
+        {
+          "mode": "direct",
+          "same": true
+        },
+        {
+          "mode": "direct",
+          "same": true
+        },
+        {
+          "mode": "direct",
+          "same": true
+        },
+        {
+          "mode": "direct",
+          "same": true
+        }
+      ],
+      "errors": [],
+      "pgsVisible": true,
+      "nativeSubtitleSizes": [
+        [
+          {
+            "width": 529,
+            "height": 56,
+            "visible": true
+          }
+        ],
+        [
+          {
+            "width": 833,
+            "height": 149,
+            "visible": true
+          }
+        ],
+        [
+          {
+            "width": 1150,
+            "height": 59,
+            "visible": true
+          }
+        ],
+        [
+          {
+            "width": 1034,
+            "height": 59,
+            "visible": true
+          }
+        ],
+        [
+          {
+            "width": 328,
+            "height": 47,
+            "visible": true
+          }
+        ],
+        [
+          {
+            "width": 220,
+            "height": 56,
+            "visible": true
+          }
+        ],
+        [
+          {
+            "width": 752,
+            "height": 59,
+            "visible": true
+          }
+        ],
+        [
+          {
+            "width": 752,
+            "height": 59,
+            "visible": true
+          }
+        ],
+        [
+          {
+            "width": 1050,
+            "height": 60,
+            "visible": true
+          }
+        ],
+        [
+          {
+            "width": 754,
+            "height": 149,
+            "visible": true
+          }
+        ]
+      ]
+    },
+    {
+      "case": "hevc-truehd",
+      "fileGB": 71.96,
+      "hints": {
+        "resolution": 2160,
+        "source": "remux",
+        "codec": "hevc",
+        "hdr": [
+          "HDR10+"
+        ],
+        "audio": [
+          "truehd"
+        ],
+        "container": "mkv",
+        "flags": []
+      },
+      "documentFirstFramePollMs": 6284,
+      "sessionFirstFrameObservedMs": 4138,
+      "width": 3840,
+      "height": 2160,
+      "playbackSamples": 12,
+      "playbackSampleSpanSeconds": 55,
+      "positionAdvanceSeconds": 55,
+      "sampledWaiting": 0,
+      "heapMinMB": 83.6,
+      "heapMaxMB": 149.6,
+      "heapFinalMB": 113.7,
+      "seeks": [
+        {
+          "ok": true,
+          "ms": 4020,
+          "position": 91
+        },
+        {
+          "ok": true,
+          "ms": 4034,
+          "position": 21
+        }
+      ],
+      "sourceLocked": true,
+      "plays": [
+        {
+          "mode": "direct",
+          "same": true
+        }
+      ],
+      "errors": [],
+      "pgsVisible": null,
+      "nativeSubtitleSizes": []
+    },
+    {
+      "case": "av1-opus",
+      "fileGB": 16.51,
+      "hints": {
+        "resolution": 2160,
+        "source": "bluray",
+        "codec": "av1",
+        "hdr": [
+          "HDR"
+        ],
+        "audio": [
+          "opus"
+        ],
+        "container": "mkv",
+        "flags": []
+      },
+      "documentFirstFramePollMs": 5296,
+      "sessionFirstFrameObservedMs": 2547,
+      "width": 3840,
+      "height": 2160,
+      "playbackSamples": 12,
+      "playbackSampleSpanSeconds": 55,
+      "positionAdvanceSeconds": 55,
+      "sampledWaiting": 0,
+      "heapMinMB": 82.8,
+      "heapMaxMB": 137.6,
+      "heapFinalMB": 103.8,
+      "seeks": [
+        {
+          "ok": true,
+          "ms": 4029,
+          "position": 91
+        },
+        {
+          "ok": true,
+          "ms": 4028,
+          "position": 21
+        }
+      ],
+      "sourceLocked": true,
+      "plays": [
+        {
+          "mode": "direct",
+          "same": true
+        }
+      ],
+      "errors": [],
+      "pgsVisible": null,
+      "nativeSubtitleSizes": []
+    }
+  ],
+  "manualSwitch": {
+    "date": "2026-12-07T03:53:43.936Z",
+    "scope": "Real UI manual source selection on desktop M1 Brave",
+    "switchMs": 4454,
+    "initial": {
+      "diagnostics": {
+        "rebuffers": 0,
+        "rebufferMs": 0,
+        "heapMB": 156.27213287353516,
+        "engine": "fusion",
+        "mode": "remux",
+        "startupMs": 2118.60000000149,
+        "position": 4.589399999998511,
+        "width": 3840,
+        "height": 2160,
+        "totalFrames": 31,
+        "droppedFrames": null,
+        "appendedBytes": 27168144
+      },
+      "canvasCount": 1,
+      "position": 4
+    },
+    "final": {
+      "rebuffers": 0,
+      "rebufferMs": 0,
+      "heapMB": 132.93318462371826,
+      "engine": "fusion",
+      "mode": "remux",
+      "startupMs": 2118.60000000149,
+      "position": 9.595199999999256,
+      "width": 3840,
+      "height": 2160,
+      "totalFrames": 151,
+      "droppedFrames": null,
+      "appendedBytes": 37748736
+    },
+    "sourceLocked": true,
+    "plays": [
+      {
+        "same": true,
+        "mode": "direct"
+      },
+      {
+        "same": true,
+        "mode": "direct"
+      }
+    ],
+    "errors": [
+      "TypeError: Cannot read properties of null (reading '180')\n    at km._l (https://test.raystro.win/assets/Watch-D6QW7jp9.js:92:1580)\n    at lo.dispose (https://test.raystro.win/assets/Watch-D6QW7jp9.js:92:2859)\n    at M6.destroy (https://test.raystro.win/assets/Watch-D6QW7jp9.js:92:12158)\n    at https://test.raystro.win/assets/Watch-D6QW7jp9.js:92:20747"
+    ]
+  },
+  "localCandidateManualSwitch": {
+    "date": "2026-12-07T04:00:54.054Z",
+    "scope": "Local candidate production assets in browser on test origin; backend unchanged; M1 Brave",
+    "switchMs": 4764,
+    "initial": {
+      "diagnostics": {
+        "rebuffers": 0,
+        "rebufferMs": 0,
+        "heapMB": 130.32348728179932,
+        "engine": "fusion",
+        "mode": "remux",
+        "startupMs": 2288.699999999255,
+        "position": 4.590100000005216,
+        "width": 3840,
+        "height": 2160,
+        "totalFrames": 31,
+        "droppedFrames": null,
+        "openPhases": {
+          "moduleReady": 0.10000000149011612,
+          "formatReady": 388,
+          "loaded": 618.4000000022352,
+          "ready": 1945.300000000745,
+          "firstFrame": 2288.699999999255
+        },
+        "appendedBytes": 28014124
+      },
+      "canvasCount": 1,
+      "position": 4
+    },
+    "final": {
+      "rebuffers": 0,
+      "rebufferMs": 0,
+      "heapMB": 129.77691078186035,
+      "engine": "fusion",
+      "mode": "remux",
+      "startupMs": 2288.699999999255,
+      "position": 9.596000000003727,
+      "width": 3840,
+      "height": 2160,
+      "totalFrames": 151,
+      "droppedFrames": null,
+      "openPhases": {
+        "moduleReady": 0.10000000149011612,
+        "formatReady": 388,
+        "loaded": 618.4000000022352,
+        "ready": 1945.300000000745,
+        "firstFrame": 2288.699999999255
+      },
+      "appendedBytes": 37748736
+    },
+    "sourceLocked": true,
+    "plays": [
+      {
+        "same": true,
+        "mode": "direct"
+      },
+      {
+        "same": true,
+        "mode": "direct"
+      }
+    ],
+    "errors": []
+  }
+}

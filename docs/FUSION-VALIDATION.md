@@ -123,3 +123,32 @@ A clean separate npm installation exercised the exact-match postinstall patches 
 
 
 Final local browser suite: **19 passed, one skipped** in Brave (51.5 s). The skipped case requires a separately supplied real-media matrix. This includes the four provider checks, two startup/cancellation checks and four visible subtitle checks; the generated PGS fixture was present locally. The baseline native/remux checks also passed. The full Movi synthetic run is saved in [compatibility follow-up observations](benchmarks/fusion-compatibility-followup.json): first observed frame 3.21 s, seek 0.41 s, 189 presented frames across the short run. This is a low-bitrate synthetic fixture; it does not establish sustained high-bitrate 4K performance or calibrated A/V synchronization. In `chromium.json`, the historical `fusion` baseline label refers to the Mediabunny compatibility remux, not the full Movi decoder.
+
+## Redeployed large-file check and startup changes — 7 December 2026
+
+The user's redeployed test viewer was exercised on the M1 Mac in Brave. The new build markers were present. History updates were intercepted in the test browser, admin routes were blocked, and playback requests were restricted to each explicitly selected source with `mode: direct`. No deployment or server configuration change was made.
+
+| Source | Size | Picture | Steady sample span / media advance | Forward / backward seek resume |
+| --- | --- | --- | --- | --- |
+| HEVC / DTS-HD | 83.55 GB | 3840×2160 | 85 s / 85 s | 5.54 s / 3.53 s |
+| HEVC / TrueHD, HDR10+ tagged release | 71.96 GB | 3840×2160 | 55 s / 55 s | 4.02 s / 4.03 s |
+| AV1 / Opus | 16.51 GB | 3840×2160 | 55 s / 55 s | 4.03 s / 4.03 s |
+
+No waiting state was observed at the five-second steady-playback samples. Seek-related buffering transitions are included in the engine's buffering counters, so these observations do not mean every transition was stall-free. Pause/resume and source locking passed. Real embedded PGS rendered visible bitmaps around 603–625 seconds, changing and clearing between cues; a subsequent source-change check was separate. JS heap ranged approximately 83–158 MiB across these short checks, excluding WASM/GPU/process memory. HDR output, multichannel mapping, physical audio/video synchronization and long-term memory stability are not established by this test. [Sanitized observations](benchmarks/redeployed-large-files.json).
+
+Navigation-to-first-frame polling took about 10.50 s for the initial cold HEVC/DTS load, 6.28 s for HEVC/TrueHD and 5.30 s for AV1/Opus. Fusion's session-first-frame observations were 4.53 s, 4.14 s and 2.55 s respectively. The initial cold link request took 4.32 s. Two raw overall timers included a failed settings-menu lookup before navigation; those misleading timers are omitted from the report. These desktop timings do not predict iOS latency.
+
+Three changes address avoidable startup/switch delays:
+
+1. For a selected non-MP4 source that requires Movi, prepare its code and the upstream cached WASM module while the server prepares the playback link. Previously these waits ran in series. Preparation creates no player, audio context, decoder, transport or second clock. Native MP4 candidates and explicit legacy-engine choices bypass this preparation.
+2. Accept the server parser's `avc` spelling for H.264 in the compatible iOS MP4 startup lane. Previously recognized H.264 files could unnecessarily load Movi.
+3. Fix provider scope ownership. The deployed manual switch reached the new file in 4.45 s but emitted a null reactive-observer error during teardown. Fusion had reused `ctx.player.scope`, which Vidstack disposes on provider replacement. It now owns an independent scope made by Vidstack's existing factory. A version-checked postinstall shim exposes that factory from the pinned Vidstack 1.15.7 client bundle; it does not implement another reactive system. The old ownership reproduced three null-observer errors in the new repeated-replacement regression; the corrected ownership passed without page errors.
+
+Opening phases (code, format sniff, upstream load, resume, first frame) now appear in advanced diagnostics and `window.__fusion.snapshot().openPhases`. This separates network/metadata/decoder/resume delays on devices that cannot be automated locally.
+
+A controlled local synthetic benchmark with a simulated 1000 ms link lookup measured first frames at 3.43 s serial versus 1.21 s overlapped in the initial pair; with browser code caching, 1.49 s versus 1.23 s. This small, ordered sample is evidence of overlap, not a distribution or an iOS speed guarantee. [Raw benchmark](benchmarks/startup-overlap.json).
+
+Local checks: production build, 49 unit checks, and 22 browser checks passed; one real-media-manifest check was skipped. A clean install using only the Docker pre-install manifests and both patch scripts passed, including idempotent reapplication. Both scripts are copied before `npm ci`, preserving dependency-layer caching. The full physical iPhone 17 Pro / M1 iPad Pro large-file issue remains to be retested after the candidate is deployed by the user.
+
+
+The candidate production UI was additionally served only inside the automated browser on the test origin; the original response security headers and the live test backend remained in place. The same real manual source change then completed without a page error, with one canvas and continued playback. Observed switch readiness was 4.76 s versus 4.45 s in the earlier deployed-code trial, so this check demonstrates the teardown correction rather than a manual-switch speed improvement. Candidate opening phases showed code already prepared (0.1 ms), format sniff 388 ms cumulative, upstream load 618 ms cumulative, resume ready 1945 ms and first-frame observation 2289 ms. No candidate was deployed to the VPS during this check.

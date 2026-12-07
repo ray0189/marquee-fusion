@@ -109,6 +109,11 @@ export function collect(i: DiagInput): DiagRow[] {
   add("Dropped frames", f ? `${f.dropped} of ${f.total}${f.total ? ` (${((f.dropped / f.total) * 100).toFixed(1)}%)` : ""}` : null);
   const dec = st?.transcode ? `${st.transcode.decoder} decode (${st.transcode.from})` : st?.decode ? `hardware: ${st.decode.hardware}${st.decode.smooth ? ", smooth" : ""}` : i.mode === "remux" || i.mode === "direct" || i.mode === "hls" ? "browser built-in" : null;
   add("Decoder", live?.decoder ?? dec);
+  if (st?.openPhases) {
+    const p = st.openPhases;
+    const seconds = (end: number | undefined, start = 0) => end === undefined ? "?" : `${((end - start) / 1000).toFixed(2)} s`;
+    add("Opening phases", `code ${seconds(p.moduleReady)} · format ${seconds(p.formatReady, p.moduleReady)} · load ${seconds(p.loaded, p.formatReady)} · resume ${seconds(p.ready, p.loaded)}`);
+  }
   if (i.startMs != null) add("Start-up", `${(i.startMs / 1000).toFixed(1)} s`);
   if (i.snapshot && i.snapshot.rebuffers !== null && i.snapshot.rebufferMs !== null) add("Rebuffers", `${i.snapshot.rebuffers} (${(i.snapshot.rebufferMs / 1000).toFixed(1)} s)`);
   if (st) add("Engine recoveries", `${st.recoveries}${st.lastRecovery ? ` · last: ${st.lastRecovery}` : ""}`);

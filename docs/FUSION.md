@@ -39,3 +39,9 @@ Marquee is MIT; Movi's wrapper is Apache-2.0 and its native WASM includes separa
 ### Pinned Movi compatibility patches
 
 `npm ci` in `web` runs `scripts/patch-movi.mjs`. It preserves Marquee's +12 dB boost by raising the pinned Movi 0.4.1 AudioRenderer volume ceiling from 2 to 4; all scheduling, output mixing and limiting remain upstream. The script checks both version and a single exact bundle match, is idempotent, and fails on upstream drift. Do not install with lifecycle scripts disabled when building this feature. The same script serializes upstream subtitle decode calls, preventing consecutive bitmap packets from sharing an in-flight FFmpeg subtitle result; seek/source generation checks stop obsolete work from resuming the demux loop. It also preserves a valid subtitle timestamp of zero across the upstream C bridge's missing-PTS sentinel. No upstream license notices are removed. See `FUSION-VALIDATION.md` for tests and remaining compatibility work.
+
+### Startup and provider lifecycle
+
+Movi preparation overlaps playback-link lookup for selected non-MP4 sources. It uses upstream's cached WASM module without creating a media pipeline. Advanced opening-phase diagnostics distinguish code preparation, format sniffing, load, resume and first frame.
+
+`npm ci` also runs `scripts/patch-vidstack.mjs`, checked against locked Vidstack 1.15.7. It exposes the existing client scope factory so each Fusion provider owns its own disposable scope. Sharing the UI player's scope caused reactive teardown errors on manual source changes. Review this compatibility export when changing Vidstack versions. Docker copies both postinstall scripts before dependency installation.

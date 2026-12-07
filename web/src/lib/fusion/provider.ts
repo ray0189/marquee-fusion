@@ -1,4 +1,4 @@
-import { TextTrack, TimeRange, type MediaContext, type MediaProviderAdapter, type MediaProviderLoader, type Src } from "@vidstack/react";
+import { createFusionProviderScope, TextTrack, TimeRange, type MediaContext, type MediaProviderAdapter, type MediaProviderLoader, type Src } from "@vidstack/react";
 import { SubtitleSelectionController } from "./subtitle-selection";
 import { findMoviSession, type MoviSession } from "./movi-session";
 
@@ -12,7 +12,7 @@ export class FusionProviderLoader implements MediaProviderLoader {
 
 export class FusionProvider implements MediaProviderAdapter {
   readonly type = "fusion";
-  readonly scope;
+  readonly scope = createFusionProviderScope();
   currentSrc: Src | null = null;
   private volume = 1;
   private gain = 1;
@@ -25,7 +25,7 @@ export class FusionProvider implements MediaProviderAdapter {
   private subtitles: SubtitleSelectionController | null = null;
   private session: MoviSession | null = null;
   private disposers: (() => void)[] = [];
-  constructor(private target: HTMLElement, private ctx: MediaContext) { this.scope = ctx.player.scope; }
+  constructor(private target: HTMLElement, private ctx: MediaContext) {}
   setup() { this.ctx.notify("provider-setup", this); }
   async loadSource(src: Src) {
     if (this.session) this.destroy();

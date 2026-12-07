@@ -24,6 +24,7 @@ import type { EngineSession } from "@marquee/fusion/types";
 import { FUSION_VERSION, fusionEnabled } from "@marquee/fusion/flags";
 import { reportThroughput } from "@marquee/fusion/capabilities";
 import { findMoviSession } from "../lib/fusion/movi-session";
+import { warmMoviEngine } from "../lib/fusion/engine-loader";
 import { FusionProviderLoader } from "../lib/fusion/provider";
 import { PlayerControls, type AudioOption } from "./PlayerControls";
 import type { AudioTrack, MediaType, PlayResult, Release, SubtitleTrack } from "../types";
@@ -264,6 +265,11 @@ export function Player(p: Props) {
     (async () => {
       try {
         dropRemux();
+        // A large Matroska/transport-stream source will need Movi. Download and compile its
+        // code while the server prepares the link, rather than putting both waits in series.
+        // Native MP4 candidates keep their lightweight startup path.
+        if (fusionEnabled() && restart?.engine !== "legacy" && p.release && !["mp4", "m4v", "mov"].includes(p.release.container))
+          void warmMoviEngine().catch(() => undefined);
         let res: PlayResult | null;
         if (restart?.stage === "hls") {
           // Same source, same transcode: a fresh link (refresh) or the same one again (reconnect).

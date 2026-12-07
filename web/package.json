@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "test": "playwright test",
     "test:unit": "vitest run src/lib/playback/__tests__",
-    "postinstall": "node scripts/patch-movi.mjs"
+    "postinstall": "node scripts/patch-movi.mjs && node scripts/patch-vidstack.mjs"
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "^5.1.0",

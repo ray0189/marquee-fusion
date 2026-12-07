@@ -6,6 +6,8 @@ const iphone = { userAgent: "iPhone", maxTouchPoints: 5 };
 describe("iOS native startup lane", () => {
   it("uses native playback only when both encoded tracks are supported", () => {
     expect(iosNativeStart(file, iphone, () => "probably")).toBe(true);
+    // The server's release parser calls H.264 "avc".
+    expect(iosNativeStart({ ...file, hints: { ...file.hints, codec: "avc" } }, iphone, () => "probably")).toBe(true);
     expect(iosNativeStart(file, iphone, () => "")).toBe(false);
     expect(iosNativeStart(file, { userAgent: "Macintosh", maxTouchPoints: 5 }, () => "probably")).toBe(true);
     expect(iosNativeStart(file, { userAgent: "Macintosh", maxTouchPoints: 0 }, () => "probably")).toBe(false);

@@ -1,0 +1,54 @@
+{
+  "date": "2026-12-07T03:59:06.633Z",
+  "scope": "M1 Brave local synthetic 720p, simulated 1000ms link lookup; each trial a new browser context; not an iOS or real-network prediction",
+  "cases": [
+    {
+      "mode": "serial",
+      "firstFrameMs": 3431.5,
+      "frames": 1,
+      "phases": {
+        "moduleReady": 2001.5,
+        "formatReady": 2053.199999999255,
+        "loaded": 2286.60000000149,
+        "ready": 2287.199999999255,
+        "firstFrame": 2421.300000000745
+      }
+    },
+    {
+      "mode": "overlap",
+      "firstFrameMs": 1210.6000000014901,
+      "frames": 1,
+      "phases": {
+        "moduleReady": 0.30000000074505806,
+        "formatReady": 66.40000000223517,
+        "loaded": 113.19999999925494,
+        "ready": 113.69999999925494,
+        "firstFrame": 205
+      }
+    },
+    {
+      "mode": "serial",
+      "firstFrameMs": 1492.199999999255,
+      "frames": 1,
+      "phases": {
+        "moduleReady": 264.79999999701977,
+        "formatReady": 299.69999999925494,
+        "loaded": 391.5,
+        "ready": 392.0999999977648,
+        "firstFrame": 485.8999999985099
+      }
+    },
+    {
+      "mode": "overlap",
+      "firstFrameMs": 1226.0999999977648,
+      "frames": 1,
+      "phases": {
+        "moduleReady": 0.30000000074505806,
+        "formatReady": 67.10000000149012,
+        "loaded": 112.90000000223517,
+        "ready": 113.5,
+        "firstFrame": 218.40000000223517
+      }
+    }
+  ]
+}

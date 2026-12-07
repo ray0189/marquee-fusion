@@ -52,3 +52,46 @@ test("compatible iOS MP4 chooses the unchanged native URL before loading Movi", 
   });
   expect(result).toEqual({ stage: "direct", same: true, session: false });
 });
+
+test("preparing Movi during link lookup creates no playback pipeline", async ({ page }) => {
+  await page.route("**/", route => route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" }));
+  await page.goto("/");
+  const result = await page.evaluate(async () => {
+    let audioContexts = 0, videoDecoders = 0;
+    const Audio = window.AudioContext, Decoder = window.VideoDecoder;
+    window.AudioContext = class extends Audio { constructor(...args: ConstructorParameters<typeof Audio>) { super(...args); audioContexts++; } };
+    window.VideoDecoder = class extends Decoder { constructor(init: VideoDecoderInit) { super(init); videoDecoders++; } };
+    const { warmMoviEngine, loadMoviEngine } = await import("/src/lib/fusion/engine-loader.ts");
+    await Promise.all([warmMoviEngine(), warmMoviEngine()]);
+    const engine = await loadMoviEngine();
+    return { loaded: engine.isWasmModuleLoaded(), sameCode: engine === await loadMoviEngine(), audioContexts, videoDecoders, canvases: document.querySelectorAll("canvas").length };
+  });
+  expect(result).toEqual({ loaded: true, sameCode: true, audioContexts: 0, videoDecoders: 0, canvases: 0 });
+});
+
+
+test("a prepared engine opens the selected file without another decoder or clock", async ({ page }) => {
+  await page.route("**/", route => route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" }));
+  await page.goto("/");
+  const result = await page.evaluate(async () => {
+    const { warmMoviEngine } = await import("/src/lib/fusion/engine-loader.ts");
+    await warmMoviEngine();
+    const { MoviSession } = await import("/src/lib/fusion/movi-session.ts");
+    const source = `${location.origin}/tests/fixtures/720p.mp4`;
+    const session = await MoviSession.open(source, 0, "en");
+    try {
+      session.mount(document.body);
+      await session.player.play();
+      const deadline = performance.now() + 10000;
+      while ((session.metrics().frames ?? 0) < 10 && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
+      return { sameSource: session.src === source, clock: session.player.getCurrentTime(), metrics: session.metrics(), phases: session.stats().openPhases, canvases: document.querySelectorAll("canvas").length };
+    } finally { session.destroy(); }
+  });
+  expect(result.sameSource).toBe(true);
+  expect(result.canvases).toBe(1);
+  expect(result.metrics.frames).toBeGreaterThan(5);
+  expect(Math.abs(result.metrics.position - result.clock)).toBeLessThan(.2);
+  expect(result.phases!.moduleReady).toBeLessThanOrEqual(result.phases!.formatReady);
+  expect(result.phases!.formatReady).toBeLessThanOrEqual(result.phases!.loaded);
+  expect(result.phases!.loaded).toBeLessThanOrEqual(result.phases!.ready);
+});

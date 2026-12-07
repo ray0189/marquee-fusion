@@ -28,13 +28,15 @@ export class Diagnostics {
     const video = this.video;
     const quality = video?.getVideoPlaybackQuality();
     const live = this.session?.metrics?.();
-    const dimensions = this.session?.stats?.().video;
+    const engine = this.session?.stats?.();
+    const dimensions = engine?.video;
     const memory = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory;
     return {
       rebuffers: live?.rebuffers ?? null, rebufferMs: live?.rebufferMs ?? null, heapMB: memory ? memory.usedJSHeapSize / 1048576 : null, engine: "fusion", mode: this.mode, startupMs: live?.startupMs ?? this.firstFrameMs,
       position: live?.position ?? video?.currentTime ?? 0,
       width: dimensions?.width ?? video?.videoWidth ?? 0, height: dimensions?.height ?? video?.videoHeight ?? 0,
       totalFrames: live?.frames ?? quality?.totalVideoFrames ?? null, droppedFrames: live ? null : quality?.droppedVideoFrames ?? null,
+      openPhases: engine?.openPhases ?? null,
       appendedBytes: this.session?.appended ?? 0,
     };
   }

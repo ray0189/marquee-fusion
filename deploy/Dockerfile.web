@@ -1,7 +1,7 @@
 FROM node:20.20-alpine AS build
 WORKDIR /app/web
 COPY web/package.json web/package-lock.json* ./
-COPY web/scripts/patch-movi.mjs ./scripts/patch-movi.mjs
+COPY web/scripts/patch-movi.mjs web/scripts/patch-vidstack.mjs ./scripts/
 RUN npm ci --no-audit --no-fund
 COPY web/ ./
 ARG APP_NAME=Marquee
