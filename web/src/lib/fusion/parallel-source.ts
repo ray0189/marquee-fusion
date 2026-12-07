@@ -64,6 +64,9 @@ export class ParallelReadAhead {
   private now: () => number;
   hits = 0;
   misses = 0;
+  /** Bytes delivered by verified ranges, and the measured rate over the last few seconds (bits/s). */
+  bytesFetched = 0;
+  private rateSamples: { t: number; bytes: number }[] = [];
 
   constructor(private inner: RangeSource, private url: string, o: ParallelOptions = {}) {
     this.chunkBytes = o.chunkBytes ?? 4 << 20;
@@ -80,6 +83,12 @@ export class ParallelReadAhead {
   get activeConnections() { return this.connections; }
   get disabled() { return this.disabledReason; }
   get heldBytes() { return this.chunks.size * this.chunkBytes; }
+  get throughputBps(): number {
+    const t = this.now(), recent = this.rateSamples.filter((x) => t - x.t <= 5000);
+    if (recent.length < 2) return 0;
+    const span = Math.max(1000, t - recent[0].t);
+    return (recent.slice(1).reduce((s, x) => s + x.bytes, 0) * 8 * 1000) / span;
+  }
 
   private index(offset: number) { return Math.floor(offset / this.chunkBytes); }
 
@@ -198,6 +207,8 @@ export class ParallelReadAhead {
         if (bytes.byteLength !== end - start) throw new Error("short body");
         if (this.chunks.get(i) !== chunk) return null; // cancelled meanwhile
         chunk.ready = bytes;
+        this.bytesFetched += bytes.byteLength;
+        this.rateSamples = [...this.rateSamples.filter((x) => this.now() - x.t <= 5000), { t: this.now(), bytes: bytes.byteLength }];
         this.failures = 0;
         this.adapt(bytes.byteLength);
         return bytes;

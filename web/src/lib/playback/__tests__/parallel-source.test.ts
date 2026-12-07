@@ -174,3 +174,21 @@ describe("no duplicate downloads", () => {
   });
 });
 
+
+describe("parallel read-ahead throughput", () => {
+  it("reports measured bytes and a non-zero rate once ranges arrive", async () => {
+    const { ParallelReadAhead } = await import("../../fusion/parallel-source");
+    const size = 64 << 20;
+    let clock = 0;
+    const fetcher = (async (_u: string, init?: RequestInit) => {
+      const [, a, b] = /bytes=(\d+)-(\d+)/.exec((init!.headers as Record<string, string>).Range)!;
+      clock += 100;
+      return new Response(new Uint8Array(+b - +a + 1), { status: 206, headers: { "content-range": `bytes ${a}-${b}/${size}` } });
+    }) as typeof fetch;
+    const inner = { read: async (_o: number, l: number) => new ArrayBuffer(l), getSize: async () => size, close() {} };
+    const pr = new ParallelReadAhead(inner, "/api/media/x", { fetcher, now: () => clock, maxBytes: 32 << 20 });
+    for (let o = 0; o < 16 << 20; o += 1 << 20) await pr.read(o, 1 << 20);
+    expect(pr.bytesFetched).toBeGreaterThan(0);
+    expect(pr.throughputBps).toBeGreaterThan(0);
+  });
+});

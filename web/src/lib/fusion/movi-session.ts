@@ -137,24 +137,36 @@ export class MoviSession implements EngineSession {
       this.phases.firstFrame = this.firstFrameMs;
     }
   }
+  /** Seconds buffered past the playhead. Movi's getBufferedTime() is the buffer's END time, not the distance ahead. */
+  private ahead() { return Math.max(0, this.player.getBufferedTime() - this.player.getCurrentTime()); }
+  private get parallel() { return (this.source as { parallel?: import("./parallel-source").ParallelReadAhead } | null)?.parallel ?? null; }
+  private parallelHeldMB() { return (this.parallel?.heldBytes ?? 0) / 1048576; }
+  /** Download rate: the parallel reader once it has taken over the transfer (Movi's own stream is halted then). */
+  private networkMbps(): number | null {
+    const pr = this.parallel?.throughputBps ?? 0;
+    const own = this.player.getNetworkThroughputBps() * 8;
+    const bps = Math.max(pr, own);
+    return bps > 0 ? bps / 1e6 : null;
+  }
   metrics() {
     this.observeFrame();
     return { position: this.player.getCurrentTime(), paused: this.player.getState() !== "playing",
-      buffered: this.player.getBufferedTime(), frames: this.player.getRenderHealth()?.framesPresented ?? null,
+      buffered: this.ahead(), frames: this.player.getRenderHealth()?.framesPresented ?? null,
       decoder: String(this.player.getStats()["Video Decoder"] ?? "unknown"), startupMs: this.firstFrameMs,
       rebuffers: this.rebuffers, rebufferMs: this.rebufferMs + (this.waitingAt === null ? 0 : performance.now() - this.waitingAt) };
   }
   stats(): EngineStats {
     const info = this.player.getVideoTracks()[0];
     const health = this.player.getStats();
-    const ahead = this.player.getBufferedTime();
+    const ahead = this.ahead();
+    const mbps = this.networkMbps();
     return { openPhases: { ...this.phases }, engine: "fusion", version: FUSION_VERSION, backend: "movi", transcode: null,
       subtitleTracks: this.player.getSubtitleTracks().length,
-      lanes: [{ kind: "video", ahead, target: 30, rateKBps: this.player.getNetworkThroughputBps() / 1024,
+      lanes: [{ kind: "video", ahead, target: 30, rateKBps: (mbps ?? 0) * 1e6 / 8 / 1024,
         appendedMB: this.appended / 1048576, queuedKB: 0, done: this.player.getState() === "ended", running: this.player.getState() === "playing" }],
       recoveries: 0, gapsSkipped: 0, lastRecovery: "", codec: null,
       video: { width: info?.width || 0, height: info?.height || 0, fps: info?.frameRate || 0, hdr: !!info?.isHDR }, decode: null, workerMs: 0,
-      network: { measuredMbps: this.player.getNetworkThroughputBps() * 8 / 1e6, headroom: null, readCachedMB: 0 },
+      network: { measuredMbps: mbps, headroom: null, readCachedMB: this.parallelHeldMB() },
       paused: this.player.getState() !== "playing", details: health };
   }
   destroy() {
