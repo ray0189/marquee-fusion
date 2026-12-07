@@ -134,6 +134,7 @@ export type ErrorClass =
   | "stall" // persistent buffering while not seeking/paused
   | "start_timeout" // never produced a frame
   | "no_audio" // direct play with no decoded audio
+  | "no_video" // direct play advancing (audio) while no video frame is ever decoded: a black screen
   | "overload" // software decode can't keep up (dropped-frame ratio)
   | "aborted" // user/navigation abort: never recover
   | "unknown";

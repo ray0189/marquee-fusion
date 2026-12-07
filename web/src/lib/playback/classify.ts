@@ -15,6 +15,8 @@ export type Signal =
   | { kind: "start_timeout"; seconds: number; bytesArriving: boolean }
   /** Direct play with no decoded audio (Chromium's webkitAudioDecodedByteCount). */
   | { kind: "no_audio" }
+  /** Direct play whose clock advances with no decoded picture (Safari: hev1/Dolby Vision/over-level HEVC). */
+  | { kind: "no_video" }
   /** Dropped-frame ratio over a sampling window (getVideoPlaybackQuality deltas). */
   | { kind: "frames"; dropped: number; total: number; hidden?: boolean }
   /** An engine (remux / MME) error object or message. */
@@ -74,6 +76,8 @@ export function classify(sig: Signal): Verdict {
       return { cls: "start_timeout", act: !sig.bytesArriving, detail: `no first frame after ${sig.seconds.toFixed(0)} s` };
     case "no_audio":
       return { cls: "no_audio", act: true, detail: "no sound decoded" };
+    case "no_video":
+      return { cls: "no_video", act: true, detail: "no picture decoded" };
     case "frames": {
       const ratio = sig.total > 0 ? sig.dropped / sig.total : 0;
       const act = !sig.hidden && sig.total >= DROP_MIN_FRAMES && ratio >= DROP_RATIO;

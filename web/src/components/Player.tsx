@@ -27,6 +27,7 @@ import { findMoviSession } from "../lib/fusion/movi-session";
 import { warmMoviEngine } from "../lib/fusion/engine-loader";
 import { FusionProviderLoader } from "../lib/fusion/provider";
 import { PlayerControls, type AudioOption } from "./PlayerControls";
+import { videoMissing } from "../lib/fusion/video-presence";
 import type { AudioTrack, MediaType, PlayResult, Release, SubtitleTrack } from "../types";
 
 interface Props {
@@ -905,6 +906,12 @@ export function Player(p: Props) {
                 const v = document.querySelector("video") as (HTMLVideoElement & { webkitAudioDecodedByteCount?: number }) | null;
                 if (v && typeof v.webkitAudioDecodedByteCount === "number" && v.webkitAudioDecodedByteCount === 0 && !v.muted && remuxSupported() && !tried.current.has("remux")) {
                   problemRef.current({ kind: "no_audio" });
+                  return;
+                }
+                // The iOS black screen: Safari advances the clock and plays sound while decoding no picture.
+                // Same file, same quality, Movi decodes instead (WebCodecs, FFmpeg-WASM fallback).
+                if (v && videoMissing(v) === true && remuxSupported() && !tried.current.has("remux")) {
+                  problemRef.current({ kind: "no_video" });
                   return;
                 }
               }

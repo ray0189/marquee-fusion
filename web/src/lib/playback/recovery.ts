@@ -50,6 +50,8 @@ const PLANS: Record<ErrorClass, RecoveryStep[]> = {
   decode: ["engine", "source", "quality", "transcode"],
   unsupported: ["engine", "source", "transcode"],
   no_audio: ["engine", "source", "transcode"],
+  // Same file, different decoder (native -> Movi). Never a different source, quality or transcode.
+  no_video: ["engine"],
   overload: ["quality", "source"],
   aborted: [],
   unknown: ["recover", "engine", "source", "quality", "transcode"],

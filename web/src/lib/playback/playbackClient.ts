@@ -188,6 +188,7 @@ const KIND: Partial<Record<FailureReport["error_class"], string>> = {
   stall: "persistent_buffering",
   start_timeout: "upstream_failure",
   no_audio: "missing_audio",
+  no_video: "decoder_error",
   overload: "software_decode_overload",
   unknown: "upstream_failure",
 };
